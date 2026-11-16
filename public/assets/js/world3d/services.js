@@ -7,7 +7,13 @@ import { openCheckout } from '../ui/checkout.js';
 import * as CAL from '../engine/calendar.js';
 import * as AG from '../engine/agenda.js';
 import { post } from '../ui/api.js';
+import * as SL from '../engine/seller.js';
+import * as MP from '../engine/mp.js';
+import { openMpCheckout } from '../ui/mp-checkout.js';
 import { esc, ic } from './ui3d.js';
+import * as PF from '../engine/npcprofile.js';
+import { GOLD } from '../data/investment-catalog.js';
+import { BY_ID, isOpen as bOpen } from './city.js';
 
 const NE = E.NE;
 const rp = n => 'Rp ' + Math.round(n || 0).toLocaleString('id-ID');
@@ -35,14 +41,32 @@ function merchantItems(mid, filter) {
 }
 async function buy(id, ctx) {
   const it = F.item(id), m = it && F.merchant(it.merchant); if (!it || !m) { ctx.toast('Barang tidak ditemukan.'); return; }
-  const travel = m.travelMin || 0;
+  const travel = m.travelMin || 0; let done = false;
   await openCheckout({ merchant: m.id, items: [{ id, qty: 1 }], title: `${m.name} — ${it.name}`, onSuccess: r => {
+    done = true;
     if (r.order) { ctx.toast('Pesanan dibuat.'); return; }
     if (it.stock) { NE.addInventory(it, 1); E.save(); ctx.toast(`${it.name} masuk inventori.`); return; }
     const res = NE.start({ kind: 'beli', label: `${it.name} di ${m.name}`, min: (it.min || 0) + travel * 2, fx: it.fx, source: r.txn?.id });
     if (res.ok) ctx.toast(res.msg);
   } });
+  return done;
 }
+/** Dipakai juga oleh menu gelembung 3D (objek rumah/toko): beli satu barang lewat checkout yang sama. Mengembalikan true bila selesai dibayar. */
+export const buyItem = buy;
+/** Makan di rumah (anak: ditanggung wali; dewasa: lewat checkout rumah). Mengembalikan true bila aktivitas dimulai. */
+export async function homeMeal(ctx) {
+  const it = F.item('rumah-makan'); if (!it) return false;
+  if (E.ageYears() < 18) { const r = NE.start({ kind: 'makan', label: 'Makan di rumah', min: it.min, fx: it.fx }); ctx.res(r); return r.ok; }
+  let ok = false; await openCheckout({ merchant: 'rumah', items: [{ id: 'rumah-makan', qty: 1 }], title: 'Makan di rumah', onSuccess: () => { const r = NE.start({ kind: 'makan', label: 'Makan di rumah', min: it.min, fx: it.fx }); ok = r.ok; ctx.res(r); } });
+  return ok;
+}
+/** Barang dagangan satu merchant (untuk gelembung pilihan): id, nama, harga, menit total, efek. */
+export function merchantMenu(mid) {
+  const m = F.merchant(mid); if (!m || !F.CAT) return { merchant: null, items: [] };
+  const open = F.openNow(m), travel = m.travelMin || 0;
+  return { merchant: m, open, items: F.CAT.ITEMS.filter(i => i.merchant === mid).map(it => ({ id: it.id, name: it.name, price: it.price, min: (it.min || 0) + (it.stock || it.delivery || it.ship ? 0 : travel * 2), fx: it.fx, stock: !!it.stock, ship: it.ship })) };
+}
+export { fxText };
 const needsHtml = keys => keys.map(k => { const d = NE.needDef(k); if (!d) return ''; const v = Math.round(NE.value(k)), lv = NE.level(k); return `<div class="k-need"><span>${esc(d.label)}</span><div class="k-bar"><i class="${lv}" style="width:${Math.max(0, Math.min(100, v))}%"></i></div><b>${v}</b></div>`; }).join('');
 const invHtml = filter => { const inv = Object.entries(E.S.life.inventory).filter(([, v]) => !filter || filter(v)); return inv.length ? inv.map(([key, v]) => row(v.name, `Jumlah ${v.uses ?? v.qty}`, v.kind === 'konsumsi' ? btn(`data-eat="${esc(key)}"`, 'Pakai', why(v.min || 5)) : '')).join('') : `<p class="k-note">Inventori kosong untuk kategori ini.</p>`; };
 
@@ -64,11 +88,7 @@ export const SERVICES = {
       const t = e.target.closest('button'); if (!t) return;
       if (t.dataset.home) ctx.res(NE.homeAction(t.dataset.home));
       else if (t.dataset.eat) ctx.res(NE.consume(t.dataset.eat));
-      else if (t.hasAttribute('data-homemeal')) {
-        const it = F.item('rumah-makan');
-        if (E.ageYears() < 18) ctx.res(NE.start({ kind: 'makan', label: 'Makan di rumah', min: it.min, fx: it.fx }));
-        else { await openCheckout({ merchant: 'rumah', items: [{ id: 'rumah-makan', qty: 1 }], title: 'Makan di rumah', onSuccess: () => ctx.res(NE.start({ kind: 'makan', label: 'Makan di rumah', min: it.min, fx: it.fx })) }); ctx.refresh(); }
-      }
+      else if (t.hasAttribute('data-homemeal')) { await homeMeal(ctx); ctx.refresh(); }
     }),
   },
   warung: {
@@ -153,6 +173,35 @@ Object.assign(SERVICES, {
   },
 });
 
+
+
+// ——— Taman & Tempat Ibadah (D1/E3): aktivitas santai + ibadah sesuai agama karakter; efek lewat aktivitas Core (NE.start) ———
+function parkHtml() {
+  const f = E.faithNow(), w = E.worshipNow(), act = a => `<div class="k-li k-row3"><span><b>${esc(a.label)}</b><small>${a.min} mnt · ${esc(fxText(a.fx))}</small></span><span class="k-rt"><button class="k-btn pri" data-park="${a.id}">Mulai</button></span></div>`;
+  return `<p class="k-note">Ruang terbuka warga${f ? ` dan ${esc(f.place.toLowerCase())} untuk agama ${esc(f.label)}` : ''}.</p><div class="k-sec">Santai di taman</div>${E.PARK_ACTIONS.map(act).join('')}
+  <div class="k-sec">Tempat ibadah</div>${w ? act(w) : '<p class="k-note">Belum ada agama karakter. Pilih (opsional) di Dashboard → Profil, lalu tempat ibadah yang sesuai tersedia di sini.</p>'}`;
+}
+SERVICES.park = { title: 'Taman & Tempat Ibadah', icon: 'tree', html: parkHtml, bind: (el, ctx) => el.addEventListener('click', e => { const b = e.target.closest('[data-park]'); if (b) ctx.res(E.parkDo(b.dataset.park)); }) };
+// ——— Toko Emas (D1/E6): beli & jual emas batangan digital dengan mesin Investasi yang SAMA dengan 2D (E.invest/E.divest); tidak ada pasar kedua ———
+const GS = { g: 0.1 };
+export const GOLD_STEPS = [0.1, 0.5, 1];
+const goldOpen = () => bOpen(BY_ID.goldshop, E.secOfDay() / 3600);
+function goldHtml() {
+  if (!goldOpen()) return `<p class="k-note"><b>Tutup.</b> Toko Emas buka pukul ${String(BY_ID.goldshop.hours[0]).padStart(2, '0')}:00–${String(BY_ID.goldshop.hours[1]).padStart(2, '0')}:00. Kamu tetap bisa melihat portofolio emas di Investasi 2D.</p>`;
+  const price = E.investPrice('emas', GOLD.id), hold = E.goldHoldings(), buyback = Math.round(price * GOLD.buybackRatio), q = E.investBuyQuote('emas', GOLD.id, GS.g || GOLD.minGram);
+  return `<p class="k-note">Harga emas <b>${rp(price)}</b>/gram · harga beli-kembali sekitar <b>${rp(buyback)}</b>/gram (selisih = margin toko). Uang tunai <b>${rp(E.S.player.balance)}</b>.</p>
+  <div class="k-sec">Beli emas</div><form class="k-form" data-kform="gbuy"><input class="k-qty" name="g" type="number" min="${GOLD.minGram}" step="0.01" value="${GS.g}" aria-label="Jumlah gram" style="width:110px"><span class="k-note" style="margin:0">gram ≈ <b>${rp(q.total)}</b></span><button class="k-btn pri">Beli</button></form>
+  <div class="k-sec">Emasmu</div>${hold.length ? hold.map(h => row(`${(+h.qty.toFixed(4))} gram`, `modal ${rp(h.cost)} · jual sekarang ≈ ${rp(E.investSaleEstimate(h.hid))}`, `<button class="k-btn" data-gsell="${h.hid}">Jual semua</button>`)).join('') : '<p class="k-note">Belum punya emas.</p>'}
+  <p class="k-note">Nilai adalah simulasi; portofolio yang sama tampil di Investasi 2D.</p>`;
+}
+SERVICES.goldshop = {
+  title: 'Toko Emas Kampung', icon: 'gold', html: goldHtml,
+  bind: (el, ctx) => {
+    el.addEventListener('input', e => { const i = e.target.closest('input[name=g]'); if (i) GS.g = parseFloat(i.value); });
+    el.addEventListener('submit', e => { e.preventDefault(); if (e.target.closest('[data-kform=gbuy]')) { if (!goldOpen()) return ctx.res({ ok: false, error: 'Toko Emas sedang tutup.' }); ctx.res(E.invest('emas', GOLD.id, GS.g)); ctx.refresh(); } });
+    el.addEventListener('click', e => { const s = e.target.closest('[data-gsell]'); if (s) { if (!goldOpen()) return ctx.res({ ok: false, error: 'Toko Emas sedang tutup.' }); ctx.res(E.divest(Number(s.dataset.gsell))); ctx.refresh(); } });
+  },
+};
 // ——— Bank: memakai endpoint /api/fin/* yang sama (PIN, buka rekening, transfer/setor/tarik) lewat engine/finance.js ———
 const acctName = id => id === 'cash' ? 'Uang tunai' : F.accounts().find(a => a.id === id)?.name || id;
 const pinField = `<input class="k-qty" name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="PIN 6 digit" aria-label="PIN transaksi" style="width:130px">`;
@@ -254,5 +303,156 @@ SERVICES.school = { title: 'Sekolah Kampung', icon: 'school', html: sekolahHtml,
     const t = e.target.closest('[data-study]'); if (!t) return; const [subject, h] = t.dataset.study.split(':'); t.disabled = true;
     let r; try { r = await post('/api/edu/study', { subject, hours: +h }); } catch { r = { ok: false, error: 'Koneksi gagal.' }; }
     if (r?.ok && r.edu) { E.setEdu(r); ctx.res({ ok: true, msg: `Belajar mandiri ${h} jam tercatat.` }); } else ctx.res({ ok: false, error: r?.error || 'Gagal.' });
+  }) };
+
+// ——— Sosial & Pesan: kontak/NPC dari /api/rel/* (sistem relasi yang sama dengan 2D). Kartu NPC dan chat berbasis data nyata. ———
+const SO = { view: 'list', id: null, ov: null, chat: null, prof: null, err: null, keep: false, role: null, lvl: 'quick', tab: 'identitas' };
+const bar3 = (v, c) => `<span class="k-bar" style="display:inline-block;width:70px;vertical-align:middle"><i style="width:${Math.max(2, v)}%;background:${c}"></i></span>`;
+async function soLoad() {
+  SO.err = null;
+  try {
+    if (SO.view === 'chat') { const r = await SL.rd('/api/rel/chat/' + SO.id); if (r.ok) SO.chat = r; else { SO.err = r.error; SO.view = 'list'; } }
+    if (SO.view === 'profile') { const r = await SL.rd('/api/rel/contact/' + SO.id); if (r.ok) SO.prof = r; else { SO.err = r.error; SO.view = 'list'; } }
+    if (SO.view === 'list') { const r = await SL.rd('/api/rel/overview'); if (r.ok) SO.ov = r; else SO.err = r.error || 'Gagal memuat kontak.'; }
+  } catch { SO.err = 'Koneksi gagal. Coba lagi.'; }
+}
+const privRow = p => `<div class="k-li k-row3" style="align-items:center"><span><b>${esc(p.label)}</b><small>${p.closed ? 'Tertutup' : esc(p.value) + ' · ' + (p.how === 'dekat' ? 'terbuka karena dekat' : 'sudah kamu tanyakan')}</small></span>${p.closed ? `<button class="k-btn" data-so="ask:${esc(p.ask)}" ${p.canAsk ? '' : 'disabled'}>${p.canAsk ? 'Tanyakan' : 'Tunggu dulu'}</button>` : ''}</div>`;
+const kvRows = rows => rows.map(r => `<div class="k-li k-row3"><span><b>${esc(r.label)}</b><small>${esc(r.value)}</small></span></div>`).join('');
+/** Kartu NPC bertingkat (3D PRD §C3): Ringkas (Quick Card) → Detail Status → Profil lengkap (8 tab). Model dari engine/npcprofile.js. */
+function profileHtml(prof) {
+  const c = prof.contact, q = PF.quick(c), lvl = SO.lvl || 'quick', seg = [['quick', 'Ringkas'], ['detail', 'Detail'], ['full', 'Profil lengkap']];
+  let body = '';
+  if (lvl === 'quick') body = `<p class="k-note">Minat: ${esc((c.interests || []).join(', ') || '—')}<br>Tujuan: ${esc(c.goal || '—')}</p><div class="k-sec">Ingatannya tentangmu</div>${(prof.memories || []).length ? prof.memories.map(m => `<p class="k-note" style="margin:4px 0">${esc(m.text)}</p>`).join('') : '<p class="k-note">Belum ada kejadian penting.</p>'}`;
+  else if (lvl === 'detail') body = `<div class="k-sec">Status saat ini</div>${kvRows(PF.detail(prof))}`;
+  else { const T = PF.tabs(prof, E.npcPrivacy(c)), cur = PF.TABS.some(t => t.id === SO.tab) ? SO.tab : 'identitas', t = T[cur];
+    body = `<div class="k-seg" role="tablist" style="flex-wrap:wrap;margin-top:8px">${PF.TABS.map(x => `<button role="tab" data-so="tab:${x.id}" aria-selected="${x.id === cur}" aria-pressed="${x.id === cur}">${esc(x.label)}</button>`).join('')}</div><div class="k-sec">${esc(PF.TABS.find(x => x.id === cur).label)}</div>${kvRows(t.rows)}${(t.priv || []).map(privRow).join('')}${t.note ? `<p class="k-note">${esc(t.note)}</p>` : ''}`; }
+  return `<div class="k-rt" style="justify-items:start"><button class="k-btn" data-so="chat:${esc(c.id)}">← Percakapan</button></div>
+    <div class="k-sec">${esc(c.name)}${SO.role ? ` <span class="k-tag">${esc(SO.role)}</span>` : ''}</div><p class="k-note"><b>${esc(q.catLabel)}</b> · ${esc(q.persLabel)}<br>${q.age} tahun · ${esc(q.job)}<br>Suasana hati: ${esc(q.moodLabel)}</p>
+    <div class="k-need"><span>Percaya</span>${bar3(q.trust, '#0E7490')}<b>${q.trust}</b></div><div class="k-need"><span>Dekat</span>${bar3(q.close, '#16A34A')}<b>${q.close}</b></div>
+    <div class="k-seg" role="group" aria-label="Tingkat kartu" style="margin-top:8px">${seg.map(([v, l]) => `<button data-so="lvl:${v}" aria-pressed="${lvl === v}">${l}</button>`).join('')}</div>${body}`;
+}
+function socialHtml() {
+  const err = SO.err ? `<p class="k-note"><b>${esc(SO.err)}</b></p>` : '';
+  if (SO.view === 'profile' && SO.prof) return `${err}${profileHtml(SO.prof)}`;
+  if (SO.view === 'chat' && SO.chat) { const r = SO.chat, c = r.contact;
+    return `${err}<div class="k-rt" style="justify-items:start;grid-auto-flow:column;gap:8px"><button class="k-btn" data-so="list">← Kontak</button><button class="k-btn" data-so="profile:${esc(c.id)}">Profil ${esc(c.name.split(' ')[0])}</button></div>
+    <div class="k-sec">${esc(c.name)} · ${esc(c.catLabel)} · ${esc(r.stateLabel || '')}</div><p class="k-note" style="margin:0 0 6px">${esc(c.persLabel)} · ${c.avail?.ok ? 'tersedia' : esc(c.avail?.why || '')}</p>
+    <div class="k-chat" id="k-clog">${(r.messages || []).map(m => `<div class="k-msg ${m.who === 'me' ? 'me' : 'them'}">${esc(m.text)}</div>`).join('') || '<p class="k-note">Belum ada pesan. Mulai dengan menyapa.</p>'}${r.typing ? `<div class="k-msg them"><i>${esc(c.name.split(' ')[0])} sedang mengetik…</i></div>` : ''}</div>
+    ${(r.quick || []).length ? `<div class="k-chips">${r.quick.map(x => `<button class="k-btn" data-so="quick:${esc(x.k)}">${esc(x.l)}</button>`).join('')}</div>` : ''}
+    <form class="k-form" data-kform="chat" style="grid-auto-flow:column;grid-template-columns:1fr auto"><input class="k-qty" style="width:100%" name="t" maxlength="300" placeholder="Tulis pesan yang sopan…" autocomplete="off" aria-label="Pesan"><button class="k-btn pri">Kirim</button></form>`; }
+  const ov = SO.ov; if (!ov) return `${err}<p class="k-note">Memuat kontak…</p>`;
+  return `${err}<p class="k-note">Reputasi sosial ${ov.reputation?.score ?? '—'}/100 · ${ov.unread || 0} pesan baru</p><div class="k-sec">Kontak</div>` + (ov.contacts || []).map(c => `<button class="k-li k-row3" data-so="chat:${esc(c.id)}" style="width:100%;text-align:left"><span><b>${esc(c.name)}</b><small>${c.last ? esc((c.last.who === 'me' ? 'Kamu: ' : '') + c.last.text) : esc(c.catLabel) + ' · belum ada percakapan'}</small></span><span class="k-rt">${c.unread ? '<span class="k-tag">Baru</span>' : ''}</span></button>`).join('');
+}
+// Warga di dunia 3D ↔ kontak sistem relasi: warga ke-k (peran = ROLE_LIST) memakai kontak ke-(k mod jumlah kontak). Deterministik, tanpa data baru.
+export async function npcPrep(npc, view = 'profile') {
+  SO.keep = true; SO.role = npc.role; SO.view = 'list'; await soLoad();
+  const cs = SO.ov?.contacts || []; if (!cs.length) { SO.keep = false; return false; }
+  SO.id = cs[npc.seed % cs.length].id; SO.lvl = 'quick'; SO.view = view; await soLoad(); return SO.view === view;
+}
+/** Kontak relasi untuk warga 3D (untuk menu "Tanya info" tanpa membuka sheet). null bila belum ada kontak. */
+export async function npcContact(npc) { return (await npcPrep(npc, 'profile')) ? SO.prof?.contact || null : null; }
+SERVICES.social = { title: 'Sosial & Pesan', icon: 'people', html: socialHtml, prepare: () => { if (SO.keep) SO.keep = false; else { SO.view = 'list'; SO.role = null; } return soLoad(); },
+  bind: (el, ctx) => {
+    const go = async (view, id) => { SO.view = view; if (id) SO.id = id; await soLoad(); ctx.refresh(); const lg = el.querySelector('#k-clog'); if (lg) lg.scrollTop = lg.scrollHeight; };
+    el.addEventListener('click', async e => { const t = e.target.closest('[data-so]'); if (!t) return; const [k, v] = t.dataset.so.split(':');
+      if (k === 'lvl') { SO.lvl = v; ctx.refresh(); return; } if (k === 'tab') { SO.tab = v; SO.lvl = 'full'; ctx.refresh(); return; }
+      if (k === 'list') return go('list'); if (k === 'chat' || k === 'profile') { if (k === 'profile') { SO.lvl = 'quick'; } return go(k, v); }
+      if (k === 'ask') { const r = E.askNpc(SO.prof.contact, v); ctx.toast(r.message || r.error); return go('profile'); }
+      if (k === 'quick') { t.disabled = true; let r; try { r = await SL.act(`/api/rel/chat/${SO.id}/send`, { quick: v, idem: SL.newIdem('rc') }); } catch { r = { ok: false, error: 'Koneksi gagal.' }; } if (!r.ok) ctx.toast(r.error || 'Gagal.'); await go('chat'); } });
+    el.addEventListener('submit', async e => { e.preventDefault(); const f = e.target.closest('[data-kform=chat]'); if (!f) return; const text = f.t.value.trim(); if (!text) return; f.querySelector('button').disabled = true;
+      let r; try { r = await SL.act(`/api/rel/chat/${SO.id}/send`, { text, idem: SL.newIdem('rc') }); } catch { r = { ok: false, error: 'Koneksi gagal.' }; } if (!r.ok) ctx.toast(r.error || 'Gagal.'); await go('chat'); });
+  } };
+
+// ——— Pusat Marketplace: 4 marketplace fiktif lewat /api/mp/* (akun, katalog, keranjang, checkout bersama). Harga/stok/ongkir dihitung server. ———
+const MK = { view: 'launcher', la: null, m: null, q: '', items: null, item: null, vr: null, qty: 1, cart: null, err: null, auth: 'masuk' };
+const mkMarket = () => MK.la?.markets.find(x => x.id === MK.m);
+const mkAuthNeeded = r => r && r.ok === false && ['mp-login', 'mp-noaccount'].includes(r.code);
+async function mkLoad() {
+  MK.err = null;
+  try {
+    if (MK.view === 'launcher') { const r = await MP.launcher(); if (r.ok) MK.la = r; else MK.err = r.error; return; }
+    if (!MK.la) { const r = await MP.launcher(); if (r.ok) MK.la = r; }
+    let r;
+    if (MK.view === 'products') r = await MP.rd(MK.m, `products?${new URLSearchParams(MK.q ? { q: MK.q } : {})}`);
+    else if (MK.view === 'product') r = await MP.rd(MK.m, `product/${encodeURIComponent(MK.id)}`);
+    else if (MK.view === 'cart') r = await MP.rd(MK.m, 'cart');
+    else return;
+    if (mkAuthNeeded(r)) { MK.view = 'auth'; MK.auth = r.code === 'mp-noaccount' ? 'daftar' : 'masuk'; return; }
+    if (!r.ok) { MK.err = r.error; MK.view = 'launcher'; return; }
+    if (MK.view === 'products') MK.items = r.items; if (MK.view === 'product') { MK.item = r.item; MK.vr = r.item.variants[0].id; MK.qty = 1; } if (MK.view === 'cart') MK.cart = r;
+  } catch { MK.err = 'Koneksi gagal. Coba lagi.'; MK.view = 'launcher'; }
+}
+const mkCard = it => row(it.name, `${it.disc ? '−' + it.disc + '% · ' : ''}★ ${it.rating} · ${(it.sold || 0).toLocaleString('id-ID')} terjual · ${esc(it.seller?.city || '')}${it.stock <= 0 ? ' · Habis' : ''}`, `<b>${rp(it.sale)}</b><button class="k-btn" data-mk="product:${esc(it.id)}">Lihat</button>`);
+function marketHtml() {
+  const err = MK.err ? `<p class="k-note"><b>${esc(MK.err)}</b></p>` : '', m = mkMarket(), back = '<button class="k-btn" data-mk="launcher">← Semua marketplace</button>';
+  if (MK.view === 'auth' && m) { const reg = MK.auth === 'daftar';
+    return `${err}<div class="k-rt" style="justify-items:start">${back}</div><div class="k-sec">${esc(m.name)} — ${reg ? 'Daftar akun' : 'Masuk'}</div><form class="k-form" data-mkform="auth">
+      ${reg ? `<input class="k-qty" style="width:100%" name="name" placeholder="Nama lengkap" value="${esc(E.S?.player?.name || '')}" required>` : ''}<input class="k-qty" style="width:100%" name="username" placeholder="Username (huruf kecil, angka, _)" autocapitalize="none" required>
+      ${reg ? `<input class="k-qty" style="width:100%" name="email" type="email" placeholder="Email" required><input class="k-qty" style="width:100%" name="phone" type="tel" placeholder="Nomor telepon 08…" required><input class="k-qty" style="width:100%" name="address" placeholder="Alamat lengkap" required>
+      <select class="k-qty" style="width:100%" name="city">${(MK.la.cities || []).map(c => `<option value="${esc(c.city)}" data-p="${esc(c.province)}"${c.city === MK.la.city ? ' selected' : ''}>${esc(c.city)}</option>`).join('')}</select><input type="hidden" name="province" value="${esc((MK.la.cities || []).find(c => c.city === MK.la.city)?.province || '')}">` : ''}
+      <input class="k-qty" style="width:100%" name="password" type="password" placeholder="Password${reg ? ' (min. 8, huruf & angka)' : ''}" autocomplete="${reg ? 'new-password' : 'current-password'}" required>
+      <div class="k-rt" style="justify-items:start"><button class="k-btn pri" type="submit">${reg ? 'Buat akun' : 'Masuk'}</button>${m.account ? '' : `<button class="k-btn" type="button" data-mk="authmode:${reg ? 'masuk' : 'daftar'}">${reg ? 'Sudah punya akun' : 'Daftar baru'}</button>`}</div></form>`; }
+  if (MK.view === 'products') return `${err}<div class="k-rt" style="justify-items:start;grid-auto-flow:column;gap:8px">${back}<button class="k-btn" data-mk="cart">Keranjang</button></div><form class="k-form" data-mkform="search" style="grid-auto-flow:column;grid-template-columns:1fr auto"><input class="k-qty" style="width:100%" name="q" value="${esc(MK.q)}" placeholder="Cari produk…" aria-label="Cari produk"><button class="k-btn pri">Cari</button></form>${(MK.items || []).map(mkCard).join('') || '<p class="k-note">Tidak ada produk.</p>'}`;
+  if (MK.view === 'product' && MK.item) { const it = MK.item, v = it.variants.find(x => x.id === MK.vr) || it.variants[0];
+    return `${err}<div class="k-rt" style="justify-items:start"><button class="k-btn" data-mk="products">← Katalog</button></div><div class="k-sec">${esc(it.name)}</div><p class="k-note"><b>${rp(it.sale + v.price)}</b>${it.disc ? ` (−${it.disc}%)` : ''} · ${esc(it.seller.name)}, ${esc(it.seller.city)} · stok ${it.stock}<br>Estimasi tiba: reguler ${it.etaReg} hari, ekspres ${it.etaEks} hari<br>${esc(it.desc || '')}</p>
+    ${it.variants.length > 1 ? `<div class="k-chips">${it.variants.map(x => `<button class="k-btn${x.id === MK.vr ? ' pri' : ''}" data-mk="var:${esc(x.id)}">${esc(x.label)}${x.price ? ` (+${rp(x.price)})` : ''}</button>`).join('')}</div>` : ''}
+    <div class="k-chips"><button class="k-btn" data-mk="qty:-1" ${MK.qty <= 1 ? 'disabled' : ''}>−</button><b style="align-self:center">${MK.qty}</b><button class="k-btn" data-mk="qty:1" ${MK.qty >= Math.min(it.stock, 20) ? 'disabled' : ''}>+</button><button class="k-btn pri" data-mk="add" ${it.stock <= 0 ? 'disabled' : ''}>Tambah ke keranjang</button></div>`; }
+  if (MK.view === 'cart' && MK.cart) { const c = MK.cart; if (!c.items.length) return `${err}<div class="k-rt" style="justify-items:start"><button class="k-btn" data-mk="products">← Katalog</button></div><p class="k-note">Keranjang kosong.</p>`;
+    return `${err}<div class="k-rt" style="justify-items:start"><button class="k-btn" data-mk="products">← Katalog</button></div><div class="k-sec">Keranjang ${esc(m?.name || '')}</div>${c.items.map(x => { const key = `${esc(x.listing)}|${esc(x.variant)}`; return `<div class="k-li k-row3"><span><b>${esc(x.name)}</b><small>${x.variantLabel ? esc(x.variantLabel) + ' · ' : ''}${rp(x.unit)} × ${x.qty}${x.stock <= 0 ? ' · Habis' : x.qty > x.stock ? ' · stok kurang' : ''}</small></span><span class="k-rt"><label><input type="checkbox" data-mksel="${key}" ${x.selected ? 'checked' : ''} ${x.stock <= 0 ? 'disabled' : ''}> pilih</label><span><button class="k-btn" data-mk="dec:${key}|${x.qty}" ${x.qty <= 1 ? 'disabled' : ''}>−</button> <button class="k-btn" data-mk="inc:${key}|${x.qty}">+</button> <button class="k-btn" data-mk="del:${key}">Hapus</button></span></span></div>`; }).join('')}
+    <p class="k-note">Subtotal (${c.selectedCount} dipilih): <b>${rp(c.subtotal)}</b></p><button class="k-btn pri" data-mk="checkout" ${c.selectedCount ? '' : 'disabled'}>Checkout</button>`; }
+  const la = MK.la; if (!la) return `${err}<p class="k-note">Memuat marketplace…</p>`;
+  return `${err}<p class="k-note">Empat marketplace fiktif dengan biaya dan promo berbeda. Akun dibuat per marketplace.</p>` + la.markets.map(m => row(m.name, `${m.tagline} · ★ ${m.rating} · ${m.productCount} produk · ${m.account ? '@' + m.account.username + (m.account.loggedIn ? ' (masuk)' : '') : 'belum punya akun'}`, `<button class="k-btn pri" data-mk="open:${esc(m.id)}">${m.account?.loggedIn ? 'Buka' : m.account ? 'Masuk' : 'Daftar'}</button>`)).join('');
+}
+SERVICES.hub = { title: 'Pusat Marketplace', icon: 'store', html: marketHtml, prepare: () => { MK.view = 'launcher'; return mkLoad(); },
+  bind: (el, ctx) => {
+    const go = async (view, extra = {}) => { Object.assign(MK, { view }, extra); await mkLoad(); ctx.refresh(); };
+    const cartOp = async (op, body) => { const r = await MP.act(MK.m, 'cart', { op, ...body }); if (!r.ok) ctx.toast(r.error || 'Gagal.'); await go('cart'); };
+    el.addEventListener('click', async e => { const t = e.target.closest('[data-mk]'); if (!t) return; const i = t.dataset.mk.indexOf(':'), k = i < 0 ? t.dataset.mk : t.dataset.mk.slice(0, i), v = i < 0 ? '' : t.dataset.mk.slice(i + 1);
+      if (k === 'launcher') return go('launcher'); if (k === 'authmode') { MK.auth = v; return ctx.refresh(); }
+      if (k === 'open') { const m = MK.la.markets.find(x => x.id === v); MK.m = v; if (!m.account?.loggedIn) { MK.view = 'auth'; MK.auth = m.account ? 'masuk' : 'daftar'; return ctx.refresh(); } return go('products', { m: v, q: '' }); }
+      if (k === 'products') return go('products'); if (k === 'cart') return go('cart'); if (k === 'product') return go('product', { id: v });
+      if (k === 'var') { MK.vr = v; return ctx.refresh(); } if (k === 'qty') { MK.qty = Math.max(1, Math.min(Math.min(MK.item.stock, 20), MK.qty + Number(v))); return ctx.refresh(); }
+      if (k === 'add') { t.disabled = true; const r = await MP.act(MK.m, 'cart', { op: 'add', listing: MK.item.id, variant: MK.vr, qty: MK.qty }); ctx.toast(r.ok ? 'Masuk keranjang.' : r.error || 'Gagal.'); return ctx.refresh(); }
+      if (k === 'inc' || k === 'dec') { const [l, vv, q] = v.split('|'); return cartOp('set', { listing: l, variant: vv, qty: Number(q) + (k === 'inc' ? 1 : -1) }); }
+      if (k === 'del') { const [l, vv] = v.split('|'); return cartOp('remove', { listing: l, variant: vv }); }
+      if (k === 'checkout') { await openMpCheckout({ market: mkMarket(), onDone: () => go('cart') }); return go('cart'); } });
+    el.addEventListener('change', e => { const c = e.target.closest('[data-mksel]'); if (c) { const [l, vv] = c.dataset.mksel.split('|'); cartOp('select', { listing: l, variant: vv, on: c.checked }); } });
+    el.addEventListener('submit', async e => { e.preventDefault(); const f = e.target.closest('[data-mkform]'); if (!f) return;
+      if (f.dataset.mkform === 'search') return go('products', { q: f.q.value.trim() });
+      const reg = MK.auth === 'daftar', body = Object.fromEntries(new FormData(f)); f.querySelector('button[type=submit]').disabled = true;
+      let r; try { r = await MP.act(MK.m, reg ? 'register' : 'login', body); } catch { r = { ok: false, error: 'Koneksi gagal.' }; }
+      if (!r.ok) { ctx.toast(r.error || 'Gagal.'); f.querySelector('button[type=submit]').disabled = false; return; }
+      ctx.toast(r.msg || 'Berhasil.'); MK.la = null; await go('products', { q: '' }); });
+  } };
+
+// ——— Tas & Inventaris (V3 Master §7): 5 baris, berat, tas, gudang rumah. Aturan di engine/storage.js (satu sumber dengan 2D). ———
+const STG = NE.ST;
+function invGridHtml() {
+  const L = E.S.life; STG.ensure(L); const u = STG.usage(L), cells = [];
+  for (const [key, v] of Object.entries(L.inventory)) { const n = v.uses != null ? 1 : v.qty, stacks = Math.ceil(n / STG.CFG.stack); for (let i = 0; i < stacks; i++) cells.push({ key, v, n: Math.min(STG.CFG.stack, n - i * STG.CFG.stack) }); }
+  const total = u.slotMax, cols = STG.CFG.cols + Math.ceil((total - STG.CFG.rows * STG.CFG.cols) / STG.CFG.rows);
+  let g = ''; for (let i = 0; i < total; i++) { const c = cells[i]; g += c ? `<button class="k-slot on" data-slot="${esc(c.key)}" title="${esc(c.v.name)}"><b>${esc(c.v.name.slice(0, 9))}</b><small>${c.v.uses != null ? c.v.uses + '×' : '×' + c.n}</small></button>` : '<span class="k-slot"></span>'; }
+  return `<div class="k-slots" id="invgrid" data-rows="${STG.CFG.rows}" style="grid-template-columns:repeat(${cols},1fr)">${g}</div>`;
+}
+const bar = (label, val, max, bad) => `<div class="k-need"><span>${label}</span><div class="k-bar"><i class="${bad ? 'critical' : 'ok'}" style="width:${Math.min(100, Math.round(val / max * 100))}%"></i></div><b>${Math.round(val / max * 100)}%</b></div>`;
+function invHtmlFull() {
+  const L = E.S.life; STG.ensure(L); const u = STG.usage(L), sp = Math.round(STG.speedFactor(L) * 100);
+  const bag = L.bag ? `${esc(STG.BAGS[L.bag.id].name)} · kondisi ${Math.round(L.bag.dur)}%${L.bag.dur <= 0 ? ' (rusak)' : ''}` : 'Tidak memakai tas';
+  const bags = [...Object.entries(L.inventory), ...Object.entries(L.stash)].filter(([, v]) => v.bag).map(([k, v]) => row(v.name + (v.dur != null ? ` (${Math.round(v.dur)}%)` : ''), `+${STG.BAGS[v.bag].slots} slot · +${STG.BAGS[v.bag].kg} kg`, btn(`data-equip="${esc(k)}"`, 'Pakai', null)) ).join('');
+  const stash = Object.entries(L.stash).map(([k, v]) => row(v.name, `Jumlah ${v.uses ?? v.qty} · ${(((v.uses != null ? 1 : v.qty) * STG.unitKg(v))).toFixed(1)} kg`, btn(`data-stash="${esc(k)}"`, 'Ambil', null))).join('');
+  return `${bar('Slot', u.slots, u.slotMax, u.slots >= u.slotMax)}${bar('Berat', u.kg, u.kgMax, u.ratio > 1)}
+  <p class="k-note" style="margin:4px 0">${u.kg} / ${u.kgMax} kg · ${u.slots} / ${u.slotMax} slot · kecepatan jalan ${sp}%${u.ratio > 1 ? ' — <b>kelebihan beban</b>, tas cepat aus' : ''}</p>
+  ${invGridHtml()}
+  <div class="k-sec">Tas</div>${row(bag, 'Kapasitas tas menurun saat aus. Beban berlebih mengikis tas.', L.bag ? btn('data-unbag', 'Lepas', null) : '')}${bags}
+  <div class="k-sec">Gudang rumah</div>${stash || '<p class="k-note">Kosong. Barang yang tidak muat di inventaris disimpan di sini, tidak hilang.</p>'}`;
+}
+SERVICES.inv = { title: 'Tas & Inventaris', icon: 'box', html: invHtmlFull,
+  bind: (el, ctx) => el.addEventListener('click', e => {
+    const t = e.target.closest('button'); if (!t) return; let r = null;
+    if (t.dataset.equip) r = STG.equipBag(E.S.life, t.dataset.equip);
+    else if (t.hasAttribute('data-unbag')) r = STG.unequipBag(E.S.life);
+    else if (t.dataset.stash) r = STG.fromStash(E.S.life, t.dataset.stash);
+    else if (t.dataset.slot) { const v = E.S.life.inventory[t.dataset.slot]; if (v && v.kind === 'konsumsi') { ctx.res(NE.consume(t.dataset.slot)); return; } ctx.toast(v ? `${v.name}: tidak bisa dipakai langsung.` : ''); return; }
+    if (r) { if (!r.ok) ctx.toast(r.error); E.save(); ctx.refresh(); }
   }) };
 export const hasService = id => !!SERVICES[id];

@@ -62,6 +62,7 @@ const ITEMS = [
   { id: 'air-600', merchant: 'serbamart', name: 'Air mineral 600 ml', price: 4_000, min: 3, fx: { thirst: 30, bladder: -12 }, stock: true },
   { id: 'roti', merchant: 'serbamart', name: 'Roti isi', price: 8_000, min: 5, fx: { hunger: 20, mood: 1 }, stock: true },
   { id: 'mie-instan', merchant: 'serbamart', name: 'Mie instan (masak di rumah)', price: 3_500, min: 15, fx: { hunger: 30, thirst: -5 }, stock: true, health: -0.5 },
+  { id: 'tas-kain', merchant: 'serbamart', name: 'Tas belanja kain', price: 35_000, min: 0, fx: {}, stock: true, kind: 'tas-kain', bag: 'kain' },
   { id: 'sabun', merchant: 'serbamart', name: 'Paket sabun & sampo (10× mandi)', price: 25_000, min: 0, fx: {}, stock: true, uses: 10, kind: 'toiletries' },
   // restoran & kafe
   { id: 'nasi-padang', merchant: 'minang', name: 'Nasi rendang + sayur', price: 32_000, min: 35, fx: { hunger: 65, thirst: 10, mood: 8 } },

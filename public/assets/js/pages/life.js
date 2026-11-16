@@ -68,7 +68,7 @@ async function buy(id) {
 
 function inventoryPanel(filter) {
   const inv = Object.entries(E.S.life.inventory).filter(([, v]) => !filter || filter(v));
-  return `<section class="panel"><div class="panel-h"><h2>Inventori rumah</h2></div>${inv.length ? `<ul class="list">${inv.map(([k, v]) => `<li><span style="flex:1"><b>${esc(v.name)}</b><br><span class="subtle">${v.uses != null ? `${v.uses}× pakai` : `${v.qty} buah`}${fxText(v.fx) ? ' · ' + fxText(v.fx) : ''}</span></span>${v.uses == null ? actBtn(`data-eat="${esc(k)}"`, 'Pakai', why(v.min || 5)) : ''}</li>`).join('')}</ul>` : `<div class="panel-b subtle">Inventori kosong. Belanja di SerbaMart 24 atau Marketplace.</div>`}</section>`;
+  return `<section class="panel"><div class="panel-h"><h2>Inventori rumah</h2></div>${(() => { const u = NE.ST.usage(NE.ST.ensure(E.S.life)); return `<p class="subtle" style="margin:0 0 8px">${u.slots}/${u.slotMax} slot · ${u.kg}/${u.kgMax} kg${u.ratio > 1 ? ' · kelebihan beban' : ''}${Object.keys(E.S.life.stash).length ? ' · ada barang di gudang rumah (buka Tas di mode 3D)' : ''}</p>`; })()}${inv.length ? `<ul class="list">${inv.map(([k, v]) => `<li><span style="flex:1"><b>${esc(v.name)}</b><br><span class="subtle">${v.uses != null ? `${v.uses}× pakai` : `${v.qty} buah`}${fxText(v.fx) ? ' · ' + fxText(v.fx) : ''}</span></span>${v.uses == null ? actBtn(`data-eat="${esc(k)}"`, 'Pakai', why(v.min || 5)) : ''}</li>`).join('')}</ul>` : `<div class="panel-b subtle">Inventori kosong. Belanja di SerbaMart 24 atau Marketplace.</div>`}</section>`;
 }
 
 const VIEW = {

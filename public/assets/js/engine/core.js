@@ -11,6 +11,13 @@ import { catalogById, simulateBusinessDay, restockCost, leadTime, feasibility, c
 import { get, post, put } from '../ui/api.js';
 import * as CR from './creator/studio.js';
 import * as NE from './needs.js';
+import * as FL from './flags.js';
+import * as AD from './address.js';
+import * as CT from './contact.js';
+import * as NK from './npcknow.js';
+import * as OB from './objects.js';
+import * as WC from './worldcycle.js';
+import * as PP from './publicplaces.js';
 import * as CAL from './calendar.js';
 import { TIME_RULES as TR } from '../data/time-rules.js';
 
@@ -310,12 +317,68 @@ function forceSpend(amount, cat, why) {
   d.principal += short; d.remaining += short; d.monthlyPay = Math.ceil(d.remaining / 6);
   log('utang', `Saldo tidak cukup untuk ${why}. Kekurangan ditutup kredit darurat 24%/thn.`, -short);
 }
-export function log(type, text, amount = null) {
+export function log(type, text, amount = null, meta = null) {
   // Kejadian dari proses pergantian hari dicatat pada hari yang ditutup, jam 24:00 ("akhir hari"), sama dengan buku besar.
-  if (endStamp != null) S.activity.unshift({ day: endStamp, time: '24:00', sec: CAL.SEC_PER_DAY, type, text, amount });
-  else S.activity.unshift({ day: dayNow(), time: timeLabel(), sec: secOfDay(), type, text, amount });
+  const id = S.evSeq = (S.evSeq || 0) + 1; // ID kejadian stabil & naik terus (V4 §3 Event Bus)
+  const ent = endStamp != null ? { id, day: endStamp, time: '24:00', sec: CAL.SEC_PER_DAY, type, text, amount } : { id, day: dayNow(), time: timeLabel(), sec: secOfDay(), type, text, amount };
+  if (meta) { if (meta.src) ent.src = meta.src; if (meta.loc) ent.loc = meta.loc; if (meta.data !== undefined) ent.data = meta.data; }
+  S.activity.unshift(ent);
   if (S.activity.length > 150) S.activity.length = 150;
+  emit('event', ent);
+  return ent;
 }
+/** Catat kejadian dunia dengan sumber/lokasi/data (sebab-akibat dapat ditelusuri). Satu pintu dengan log(). */
+export function record(type, text, meta = {}, amount = null) { return log(type, text, amount, meta); }
+// ——— fondasi Core: posisi dunia + feature flag (disimpan di blob save, tanpa tabel baru) ———
+// Siklus dunia (3D PRD §C4): cuaca/musim deterministik + peristiwa berstatus. Dampak lewat kebutuhan & aktivitas Core yang sama.
+const wcEnv = () => ({ applyFx: fx => NE.applyFx(fx), log: (t, meta) => log('kehidupan', t, null, meta), start: a => NE.start(a) });
+function syncWorld(day = dayNow()) { WC.sync(S, S.seed, day, wcEnv()); }
+export const weatherNow = () => WC.weatherAt(S.seed, dayNow(), secOfDay() / 3600);
+export const weatherFor = (day, hour = 12) => WC.weatherAt(S.seed, day, hour);
+export const worldEvents = () => { syncWorld(); return WC.active(S); };
+export const worldEventsAt = loc => { syncWorld(); return WC.at(S, loc); };
+export const worldEventHistory = () => { syncWorld(); return WC.history(S); };
+export function respondEvent(id, optId) {
+  syncWorld(); const o = WC.get(S, id)?.options.find(x => x.id === optId); if (!o) return { ok: false, error: 'Pilihan tidak dikenal.' };
+  const why = NE.blockedReason() || NE.overlapReason(o.min); if (why) return { ok: false, error: why };
+  const r = WC.respond(S, id, optId, wcEnv(), dayNow()); if (r.ok) { save(); emit('change'); } return r;
+}
+// Taman & tempat ibadah (3D PRD §D1/§E3): agama karakter (opsional) + aktivitas ruang publik lewat aktivitas Core yang sama.
+export const FAITHS = PP.FAITHS, PARK_ACTIONS = PP.PARK_ACTIONS;
+export const faithNow = () => PP.current(S);
+export const worshipNow = () => PP.worshipAction(PP.current(S));
+export function setFaith(id) { const r = PP.setFaith(S, id, dayNow()); if (r.ok) { log('kehidupan', r.faith ? `Agama karakter di dunia game: ${r.faith.label}.` : 'Agama karakter dikosongkan.', null, { src: 'faith', data: { faith: r.faith?.id || null } }); save(); } return r; }
+export function parkDo(id) {
+  const a = id === 'ibadah' ? PP.worshipAction(PP.current(S)) : PP.PARK_ACTIONS.find(x => x.id === id);
+  if (!a) return { ok: false, error: id === 'ibadah' ? 'Pilih agama karakter dulu di Profil.' : 'Aktivitas tidak dikenal.' };
+  const why = NE.blockedReason() || NE.overlapReason(a.min); if (why) return { ok: false, error: why };
+  return NE.start({ kind: 'santai', label: a.label, min: a.min, fx: a.fx });
+}
+// Kontrak objek interaktif (3D PRD §D2/D3): syarat/cooldown/riwayat disimpan di S.objects; aksi memakai engine yang sama.
+const objEnv = extra => ({ now: nowSec, blocked: min => NE.blockedReason() || NE.overlapReason(min), record: (t, meta) => log('kehidupan', t, null, meta), ...extra });
+export const objectOptions = (obj, extra) => OB.options(S, obj, objEnv(extra));
+export const objectPerform = async (obj, actionId, extra) => { const r = await OB.perform(S, obj, actionId, objEnv(extra)); if (r?.ok !== false) save(); return r; };
+export const objectAction = (obj, id) => OB.findAction(obj, id);
+export const objectHistory = id => OB.historyOf(S, id);
+export const objectState = id => OB.stateOf(S, id);
+export const npcPrivacy = c => NK.view(S, P, c, dayNow());
+export function askNpc(c, field) { const r = NK.ask(S, P, c, field, dayNow()); if (r.ok) { log('sosial', r.message, null, { src: 'npcknow', data: { npc: c.id, field, granted: !!r.granted } }); save(); } return r; }
+export const contactNow = () => CT.ensure(S, P);
+export function setContact(v) { const r = CT.update(S, P, v); if (r.ok) { log('sistem', 'Kontak game diperbarui', null, { src: 'contact' }); save(); } return r; }
+export const addressNow = () => AD.current(S, P);
+export const addressOfBuilding = id => AD.ofBuilding(id, P);
+export const addressHistory = () => AD.history(S, P);
+export function moveHome(locId) { const r = AD.moveTo(S, P, locId, dayNow()); if (r.ok) { log('sistem', 'Pindah rumah ke ' + r.address.text, null, { src: 'address', loc: r.address.locId }); save(); } return r; }
+export function worldState() { return S.world ||= { region: 'kampung', pos: null }; }
+export function setWorldPos(x, z, region) {
+  const w = worldState(), nx = Math.round(x * 100) / 100, nz = Math.round(z * 100) / 100;
+  if (region) w.region = region;
+  if (w.pos && w.pos.x === nx && w.pos.z === nz) return false;
+  w.pos = { x: nx, z: nz }; save(); return true;
+}
+export const featureOn = id => FL.isOn(S.settings, id);
+export function setFeature(id, on) { const ok = FL.setFlag(S.settings, id, on); if (ok) save(); return ok; }
+export const features = () => FL.list(S.settings);
 function addXp(n) {
   const before = levelInfo().level; S.player.xp += n;
   const after = levelInfo().level;
@@ -330,6 +393,7 @@ const rep = n => { S.player.reputation = clamp(S.player.reputation + n, 0, 100);
 
 // ————————————————————————— akhir hari —————————————————————————
 function endOfDay(d) {
+  syncWorld(d + 1); // peristiwa dunia berkembang/diabaikan/muncul tiap pergantian hari, juga saat 3D tidak dibuka (C4)
   marketDayClose(S.market, d);
   const al = allowanceToday(); if (al > 0) earn(al, 'uang saku');
   economyDay(d);
@@ -623,6 +687,9 @@ export function invest(cat, iid, qty) {
   log('investasi', `Investasi ${it.name || it.location || iid}: Rp ${fmt(q.total)}.`, -q.total);
   return ok('Investasi tercatat. Nilai yang ditampilkan adalah estimasi simulasi sampai direalisasikan.');
 }
+/** Perkiraan hasil jual bersih satu kepemilikan aktif (dipakai Toko Emas 3D; rumus sama dengan divest). */
+export const investSaleEstimate = (hid, qty) => { const h = S.invest.holdings.find(x => x.hid === hid && x.status === 'aktif'); if (!h) return 0; const frac = (h.cat === 'saham' || h.cat === 'emas') ? Math.min(1, (qty ?? h.qty) / h.qty) : 1; return Math.round(holdingNetSale(S.invest, h, S.economy, S.seed, dayNow()) * frac); };
+export const goldHoldings = () => S.invest.holdings.filter(h => h.cat === 'emas' && h.status === 'aktif');
 export function divest(hid, qty) {
   const inv = S.invest, h = inv.holdings.find(x => x.hid === hid); if (!h || h.status !== 'aktif') return fail('Kepemilikan tidak ditemukan.');
   const d = dayNow(), it = instrument(h.cat, h.iid);
@@ -833,6 +900,9 @@ function migrate() {
   if (!S.creator) CR.initCreator(S);
   NE.initLife(S); S.fin ||= { outbox: [], payroll: null }; S.fin.outbox ||= []; S.finSeq ||= 0; S.shopSeq ||= 0;
   if (S.youtube) CR.migrateLegacyYoutube(S, dayNow());
+  S.world ||= { region: 'kampung', pos: null };
+  CT.ensure(S, P); AD.ensure(S); NK.ensure(S); OB.ensure(S); WC.ensure(S); PP.ensure(S); // alamat terstruktur (3D PRD §C1); save lama dimigrasi tanpa mengubah data lain
+  S.evSeq = Math.max(S.evSeq || 0, ...(S.activity || []).map(a => a.id || 0)); // save lama: ID dilanjutkan, tidak bentrok
 }
 export async function boot({ createCharacter }) {
   let st = await get('/api/state');

@@ -91,3 +91,66 @@ Ditambah panel native (tanpa pindah ke 2D), semua lewat engine/endpoint yang sam
 **Masih memakai tautan 2D / belum native:** Pusat Marketplace (4 aplikasi + pelacakan paket), ujian/materi/tugas/pendaftaran sekolah, kartu/dompet/kredit di Bank, Seller Center/Studio kreator/pinjaman usaha, Sosial (pesan, kontak, utang).
 **Catatan uji:** stub API memakai katalog server asli tetapi logika pembayaran/pendidikan di stub disederhanakan; suite server asli belum bisa dijalankan di sandbox.
 **Belum dikerjakan (tetap):** 3 wilayah, NPC Quick Card/simulasi/chat, ponsel, interior/objek, simulasi kehidupan, simpan posisi, model sesuai referensi baru (10 mobil, 10 motor, becak, andong, bioskop…), ukur Android 4 GB.
+
+## 13. Sesi v7.6.6 — UI 3D mandiri tahap 3 + NPC (12 Nov 2026)
+50 uji di `tests/world3d-services.test.mjs`. Ditambah:
+- **Sosial & Pesan (nav "Sosial")**: daftar kontak NPC, chat (teks + balasan cepat), kartu profil (usia, pekerjaan, minat, kepercayaan, ingatan) lewat `/api/rel/*` (sistem relasi yang sama dengan 2D).
+- **Pusat Marketplace**: daftar 4 marketplace, daftar/masuk akun, katalog+cari, detail (variasi/jumlah), keranjang (pilih/ubah/hapus), tombol Checkout memakai dialog `ui/mp-checkout.js` bersama. **Checkout marketplace belum diuji di 3D** (stub tidak memuat `me/vouchers/quote`).
+- **Warga ↔ kontak**: ketuk warga di jalan (`world.js` `onNpc`, picking kapsul) → Kartu NPC; warga ke-k memakai kontak ke-(k mod jumlah kontak) (deterministik, tanpa data baru). Peran visual (`ROLE_LIST`) ditampilkan sebagai label. Catatan: ini pemetaan sementara; lokasi/rutinitas NPC sesuai jadwal relasi belum ada (keputusan pemilik soal lokasi NPC masih terbuka).
+- `setPointerCapture` dibungkus try/catch (pointer sintetis/lepas).
+**Belum ada di panel 3D:** transfer/minta bantuan/utang di Sosial, kartu/dompet/kredit di Bank, ujian/materi/pendaftaran sekolah, Seller Center & Studio kreator, checkout marketplace (belum teruji), Order Center.
+**Belum dikerjakan:** 3 wilayah, rutinitas NPC, ponsel, interior/objek, simulasi kehidupan, simpan posisi, model sesuai referensi baru, ukur Android 4 GB, tes server.
+
+## 14. Sesi v7.6.7 — V3 Master §7 Inventaris/Tas (13 Nov 2026)
+Urutan kerja diubah atas permintaan pemilik: selesaikan V3 dulu (File 2→3→4), baru V4. Audit per file: `docs/AUDIT-V4-PHASE0.md`; progres V3 per titik: `docs/V3-PROGRESS.md`.
+- Baru: `engine/storage.js` (slot 5 baris, berat, tas, penalti gerak, keausan, gudang rumah), tab **Tas** di nav 3D (6 tombol), `world.js` opsi `speedFn`, baris ringkasan di Inventori 2D, 3 produk tas di katalog toko.
+- Tes: `tests/storage.test.mjs` (17), `world3d-services` 57 (7 baru untuk Tas). Semua tes yang bisa jalan lulus; suite server tidak bisa dijalankan di sandbox.
+- USULAN menunggu persetujuan pemilik: 4 kolom, 10 kg dasar, stack 10, rumus aus tas.
+- Berikutnya (urutan V3 §6): lemari pakaian & kulkas (interior) memakai gudang/inventaris yang sama.
+
+## 15. Sesi v7.6.8 — Backlog gabungan berurut dependensi + fondasi Core (14 Nov 2026)
+Pemilik menambah dokumen (V3 v1.2 Lengkap, V4 Final 2.0, V3 Big Update v1.1) dan meminta urutan kerja **menurut dependensi antar-poin, bukan urutan file**. Acuan tunggal: `docs/MASTER-BACKLOG.md` (Tier 0–9, status jujur, titik sekarang, keputusan pemilik yang dibutuhkan).
+- Baru: `E.record()` + ID kejadian (`S.evSeq`, `emit('event')`), `engine/flags.js` (registri fitur jujur), `S.world` (posisi/wilayah) + `startPos` di `world.js`, simpan posisi tiap ±3 dtk saat bergerak.
+- Tes: `foundation` 8, `world3d-persist` 3, `world3d-services` 58, `storage` 17. Semua suite yang bisa jalan lulus; server BLOCKED di sandbox.
+- Catatan jujur: uji migrasi save lama mencerminkan logika (fungsi `migrate` tidak diekspor); pemulihan posisi lewat server nyata belum teruji.
+- Berikutnya berurutan: 1.10 Alamat terstruktur → 1.11 identitas kehidupan → 2.3 matriks objek interaktif → 2.4 interior → 5.2 lemari/kulkas.
+
+## 16. Sesi v7.6.9 — File 1 (3D PRD SkillPack) bab C1 & C2 (14 Nov 2026)
+Pemilik: kerjakan file dari kiri ke kanan (File 1 `BizSim_3D_PRD_Workflow_SkillPack_Claude_Free.docx`, lalu File 2 `BizSim_V3_Big_Update_PRD_Workflow_Roadmap_Audit.docx`), tanpa menumpuk/menulis ulang/menghapus. Penelusuran seluruh bab: `docs/TRACE-F1-3D-PRD-SkillPack.md`.
+- Baru: `engine/address.js` (alamat terstruktur fiktif; kota/provinsi dari biodata; `S.address`; pindah rumah + riwayat; rumah warga virtual), `engine/contact.js` (nomor `0000-dddd-dddd` & email `@bizsim.test` fiktif, unik, tervalidasi; `S.contact`). Core: `E.addressNow/addressOfBuilding/addressHistory/moveHome/contactNow/setContact`; migrasi lazy di `migrate()`.
+- UI: profil 2D (baris Alamat/Nomor/Email + form Simpan kontak), lembar bangunan 3D & layanan 3D menampilkan alamat. Tidak ada kode lama yang dihapus.
+- Tes baru: `address` 10, `contact` 7, `foundation` +1 (9), `world3d-services` +1 (59), `profile-contact` 5 (browser 2D). Semua suite klien lulus; server BLOCKED.
+- Konflik dokumen dicatat: File 1 C2 minta "nomor telepon & email" sedangkan V1.1 §2 melarang data asli → dipilih nomor/email FIKTIF yang tervalidasi.
+- Koreksi: kalender sudah 7×12 (catatan konflik sebelumnya dicabut). Daftar 10 hewan tidak ditemukan di dokumen mana pun.
+- Berikutnya: File 1 bab C3 (Kartu NPC Quick→Detail→Full Profile; privasi NPC butuh keputusan pemilik).
+
+## 17. Sesi v7.6.10 — File 1: C3 privasi NPC + D2/D3 kontrak objek & menu gelembung (15 Nov 2026)
+- Keputusan pemilik (15 Nov): nomor, alamat, agama, keuangan NPC **tertutup** di kartu; terbuka bila ditanya & cukup percaya/dekat, atau hubungan dekat. Baru: `engine/npcknow.js` (`S.npcKnow`, `S.npcInfo`; data NPC fiktif & unik, bobot agama sementara), `E.npcPrivacy/askNpc`; UI: `privBlock` (3D) dan `privHtml` (2D social.js).
+- Interaksi gaya screenshot pemilik: ketuk bangunan (tiba di pintu / tombol "Masuk") atau warga → pil judul + gelembung aksi melingkar. Baru: `engine/objects.js` (kontrak §D2: object_id/object_type/state/allowed_actions/animation_set; aksi: duration/cost/outcome/cooldown/requires; riwayat di `S.objects`; `E.objectOptions/objectPerform/objectAction/objectHistory`), `world3d/bubbles.js` (UI), `world3d/objects3d.js` (kontrak bangunan & warga). Aksi memakai engine yang sama (NE.homeAction, NE.consume, buy/checkout, E.askNpc); "Panel lengkap" tetap membuka sheet lama.
+- Perubahan perilaku: ketuk warga kini membuka gelembung (Ngobrol / Kartu / Tanya info), bukan langsung sheet. `services.js`: `buy` mengembalikan true/false, ekspor `buyItem`, `homeMeal`, `merchantMenu`, `fxText`, `npcContact`; `npcPrep(npc, view)`.
+- Tes: `objects` 9 (baru), `npcknow` 10, `world3d-services` 67 (browser: privasi kartu, gelembung Rumah/Warung/Bank/NPC, Tanya info). Semua suite klien lulus; server suite BLOCKED (tanpa jaringan/npm). Catatan: proses Chromium sisa membuat tes input 3D timeout — bersihkan dulu sebelum menjalankan regresi.
+- Batas jujur: syarat "Butuh level N" didukung tapi belum ada aksi berlevel di data game (tidak ada resep dibuat-buat); animasi state machine D3 belum; interior rumah 3D belum; Taman/SPBU/Terminal masih "belum aktif"; performa Android 4 GB belum terukur.
+- Berikutnya (urut File 1): C3 Kartu NPC bertingkat Quick→Detail→Full Profile 8 tab, C4, D1 bangunan nonaktif, E1–E10 …; lalu File 2.
+
+## 18. Sesi v7.6.11 — File 1: C3 Kartu NPC bertingkat (15 Nov 2026)
+- Baru `engine/npcprofile.js` (murni): `quick`, `detail`, `tabs` (8 tab: identitas, kebutuhan, emosi, karier, sosial, keuangan, lokasi, riwayat). UI 3D: `profileHtml` di `world3d/services.js` (tombol Ringkas/Detail/Profil lengkap; `data-so="lvl:*"`/`"tab:*"`). Info sensitif (nomor HP, agama → Identitas; keuangan → Keuangan; alamat → Lokasi) tertutup & bisa ditanyakan di tab asalnya; blok "Info pribadi" lama dipindahkan ke tab (privBlock dihapus karena tak terpakai).
+- Jujur: tab Kebutuhan, posisi real-time, jadwal/riwayat karier NPC belum ada datanya → catatan, bukan data karangan. 2D tidak diubah.
+- Tes: `npcprofile` 8 (baru), `world3d-services` 71. Semua suite klien lulus; server BLOCKED.
+- Berikutnya (urut File 1): C4, D1 bangunan nonaktif (SPBU/Bengkel, Terminal, Ibadah, dealer, polisi, pemadam, toko emas), E1–E10 …; lalu File 2.
+
+## 19. Sesi v7.6.12 — File 1: C4 siklus waktu & dunia (15 Nov 2026)
+- Audit: kalender & siang/malam sudah ada; cuaca, musim, event berstatus belum ada (mesin suara hujan sudah siap tanpa sumber). Baru `engine/worldcycle.js` (murni): `seasonOf/planOf/weatherAt`, `TEMPLATES` (kerja-bakti, banjir-kecil, listrik-padam, pasar-kaget), `sync/active/at/history/get/respond`; state `S.wevents` (tanpa tabel baru; save lama dimigrasi).
+- Core: `E.weatherNow/weatherFor/worldEvents/worldEventsAt/worldEventHistory/respondEvent`; `endOfDay(d)` memanggil `syncWorld(d+1)` → event berkembang/diabaikan/muncul walau 3D tak dibuka. Dampak = efek kebutuhan (`NE.applyFx`) & aktivitas (`NE.start`) yang sama; log bersumber `worldevent`.
+- 3D: label cuaca di HUD, efek hujan CSS (mati bila reduced-motion/hemat baterai), `audio.setRain` (hanya saat intensitas berubah), kecepatan jalan × cuaca, bagian "Cuaca & peristiwa" di Menu (+tombol Menuju), gelembung respons di bangunan lokasi event.
+- Tes: `worldcycle` 10 (baru), `world3d-services` 75 (+4: hujan HUD/efek/kecepatan, respons lewat gelembung, diabaikan berkembang, menu). Semua suite klien lulus; server BLOCKED. Perbaikan: pemanggilan `setRain` tiap 10 frame sempat menimpa tes audio → kini hanya saat nilai berubah.
+- Batas jujur: dampak cuaca ke ekonomi/NPC/transportasi belum; hanya 4 templat event; musim hanya iklim tropis 2 musim.
+- Berikutnya (urut File 1): D1 bangunan nonaktif (SPBU/Bengkel, Terminal, Ibadah, dealer, polisi, pemadam, toko emas), E1–E10 …; lalu File 2.
+
+## 20. Sesi v7.6.13 — File 1: D1 bangunan (15–16 Nov 2026)
+- Dunia 3D kini 5×4 kavling (T.nz 3→4; baris j=3 = Jl. Dahlia): `goldshop` (aktif), `dealer`, `police`, `fire` (jujur "belum aktif"), `field2`. Model baru di `models.js`; ikon di `ui3d.js`; `STREETS` +1. Jumlah bangunan beralamat 18.
+- Toko Emas: `SERVICES.goldshop` (panel) + gelembung beli/jual; memakai `E.invest('emas','EMAS',g)` / `E.divest(hid)` (Investasi 2D yang sama); helper core `investSaleEstimate`, `goldHoldings`; jam buka 09–17 (`city.js` hours).
+- Taman & Tempat Ibadah: `engine/publicplaces.js` (FAITHS 6 agama, PARK_ACTIONS, worshipAction, `S.faith`); core `faithNow/worshipNow/setFaith/parkDo` (aktivitas `NE.start`, cek bentrok); Dashboard→Profil: pilihan "Agama karakter (opsional)"; `SERVICES.park`; gelembung park:duduk/jalan/ibadah (terkunci "Pilih agama di Profil" bila kosong). Properti `soon` taman dihapus.
+- Tes: `publicplaces` 4 (baru), `world3d-services` 78, `profile-contact` 6, `address` (18 bangunan). Semua suite klien lulus; server BLOCKED.
+- Batas jujur: SPBU/Bengkel, Terminal, Dealer menunggu sistem kendaraan/tiket (E1, backlog 4.4/4.5); Polisi/Pemadam menunggu E5 (4.6); kalender hari raya & aktivitas per agama = E3; animasi timbang emas belum.
+- Berikutnya (urut File 1): E1 transportasi & kendaraan (membuka SPBU/Bengkel/Dealer/Terminal), E2 pendidikan, E3 agama & kalender sosial, E4 … ; lalu File 2.
+

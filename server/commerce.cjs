@@ -611,7 +611,7 @@ module.exports = function mountCommerce(app, H, F) {
       }
       for (const l of lines) {
         const pr = PROD(l.id); if (!pr) continue;
-        if (pr.use === 'stock') give('inv_add', { item: { id: pr.id, name: pr.name, kind: pr.kind, uses: pr.uses, fx: pr.fx, min: pr.min, health: pr.health }, qty: l.qty * (pr.qtyPerUnit || 1) });
+        if (pr.use === 'stock') give('inv_add', { item: { id: pr.id, name: pr.name, kind: pr.kind, uses: pr.uses, fx: pr.fx, min: pr.min, health: pr.health, bag: pr.bag }, qty: l.qty * (pr.qtyPerUnit || 1) });
         if (pr.use === 'own') give('inv_add', { item: { id: pr.id, name: pr.name, kind: pr.kind, upgrade: pr.upgrade, unlock: pr.unlock }, qty: l.qty });
       }
       // 2) bonus produk (sekali per aturan) — status pending → received
@@ -629,7 +629,7 @@ module.exports = function mountCommerce(app, H, F) {
         } else if (pl.kind === 'knowledge_xp') applied = () => give('knowledge', { amount: pl.amount }, rw.id);
         else if (pl.kind === 'skill_xp') applied = () => give('skill', { skill: pl.skill, amount: pl.amount }, rw.id);
         else if (pl.kind === 'need') applied = () => give('need', { fx: pl.fx, label: rw.label }, rw.id);
-        else if (pl.kind === 'item') applied = () => { const ip = PROD(pl.item); give('inv_add', { item: { id: ip.id, name: ip.name, kind: ip.kind, uses: ip.uses, fx: ip.fx, min: ip.min, health: ip.health }, qty: pl.qty || 1 }, rw.id); };
+        else if (pl.kind === 'item') applied = () => { const ip = PROD(pl.item); give('inv_add', { item: { id: ip.id, name: ip.name, kind: ip.kind, uses: ip.uses, fx: ip.fx, min: ip.min, health: ip.health, bag: ip.bag }, qty: pl.qty || 1 }, rw.id); };
         else if (pl.kind === 'voucher') applied = () => { grantVoucher(v, pl.voucher, clk.abs, `${store.name} · ${o.id}`); };
         if (!applied) continue;
         if (receiveReward(v, o.id, rw, clk.abs, applied) !== null || true) { if (onceKey) db.prepare('INSERT INTO shop_once (visitor, key) VALUES (?, ?) ON CONFLICT DO NOTHING').run(v, onceKey); }

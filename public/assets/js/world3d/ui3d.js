@@ -26,7 +26,7 @@ export const IC = {
 };
 export const ic = (n, cls = '') => `<span class="k-ic ${cls}">${IC[n] || IC.info}</span>`;
 export const CAT_COLOR = { rumah: '#C2543A', edu: '#D9534F', sehat: '#E5484D', umum: '#16A34A', transport: '#64748B', makan: '#E8833A', uang: '#2563EB', belanja: '#16A34A', karier: '#0E7490', invest: '#7C3AED', bisnis: '#DB2777' };
-export const CAT_ICON = { home: 'home', school: 'school', clinic: 'hospital', park: 'tree', spbu: 'fuel', warung: 'food', balai: 'calendar', bank: 'bank', minimarket: 'cart', terminal: 'bus', office: 'briefcase', bursa: 'chart', hub: 'truck', umkm: 'store' };
+export const CAT_ICON = { home: 'home', school: 'school', clinic: 'hospital', park: 'tree', spbu: 'fuel', warung: 'food', balai: 'calendar', bank: 'bank', minimarket: 'cart', terminal: 'bus', office: 'briefcase', bursa: 'chart', hub: 'truck', umkm: 'store', goldshop: 'gold', dealer: 'truck', police: 'lock', fire: 'sun' };
 
 /** Bottom sheet sederhana (satu pada satu waktu). */
 export function sheet(host, html, { onClose } = {}) {

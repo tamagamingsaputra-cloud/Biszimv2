@@ -204,6 +204,9 @@ function profile() {
       <dt>Jenis kelamin</dt><dd>${P.gender === 'P' ? 'Perempuan' : 'Laki-laki'}</dd>
       <dt>Tempat lahir</dt><dd>${esc(P.birthPlace || '—')}</dd>
       <dt>Kota domisili</dt><dd>${esc(P.city || '—')}${P.province ? ', ' + esc(P.province) : ''}</dd>
+      <dt>Alamat di dunia game</dt><dd>${esc(E.addressNow()?.text || '—')}</dd>
+      <dt>Nomor HP game</dt><dd>${esc(E.contactNow().phone)}</dd>
+      <dt>Email game</dt><dd>${esc(E.contactNow().email)}</dd>
       <dt>Wali</dt><dd>${esc(P.guardian || '—')}</dd>
       <dt>Latar keluarga</dt><dd>${esc(fam?.label || '—')}</dd>
       <dt>Cita-cita</dt><dd>${esc(P.aspiration || '—')}</dd>
@@ -228,6 +231,8 @@ function profile() {
       $('#profile .avatar-picker')?.querySelectorAll('[data-avatar]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
     };
   });
+  $('#profile .dl')?.insertAdjacentHTML('afterend', `<form class="row wrap" data-contact style="gap:8px;margin:10px 0 0;align-items:flex-end"><label class="field" style="flex:1 1 150px"><span>Nomor HP game</span><input class="input" name="phone" value="${esc(E.contactNow().phone)}" inputmode="numeric" maxlength="14" autocomplete="off"></label><label class="field" style="flex:1 1 190px"><span>Email game</span><input class="input" name="email" value="${esc(E.contactNow().email)}" maxlength="45" autocomplete="off"></label><label class="field" style="flex:1 1 150px"><span>Agama karakter (opsional)</span><select class="input" name="faith"><option value="">Belum dipilih</option>${E.FAITHS.map(f => `<option value="${f.id}"${E.faithNow()?.id === f.id ? ' selected' : ''}>${esc(f.label)}</option>`).join('')}</select></label><button class="btn sm" type="submit">Simpan</button><small class="subtle" style="flex-basis:100%">Fiktif & hanya berlaku di dunia game (nomor 0000-…, email @bizsim.test). Tidak ada SMS/email sungguhan; jangan isi data asli. Agama dipakai untuk tempat ibadah di dunia 3D dan boleh dikosongkan.</small></form>`);
+  $('#profile [data-contact]')?.addEventListener('submit', ev => { ev.preventDefault(); const f = ev.target, r = E.setContact({ phone: f.phone.value, email: f.email.value }); if (r.ok) { const fr = E.setFaith(f.faith.value); if (!fr.ok) return toast(fr.error, 'error'); E.emit('change'); render(); toast('Kontak & agama game disimpan.', 'ok'); } else toast(r.error, 'error'); });
   $('#profile [data-edit-profile]').onclick = async () => {
     const r = await editProfile(E.P || {}, { gameDay: E.dayNow() });
     if (!r) return;

@@ -1,7 +1,7 @@
 // Renderer 3D Kampung BizSim (isometrik, ortografik). Hanya MENGGAMBAR dan menangani input/navigasi.
 // Waktu, kebutuhan, saldo, transaksi tetap milik sistem 2D + server; world ini tidak menyimpan/mengubah data game.
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { T, W, D, BUILDINGS, BY_ID, trees, paths, nodes, findPath, walkable, clearAt, isRoad, isOpen, blockOrigin, hash } from './city.js';
+import { T, W, D, BUILDINGS, BY_ID, trees, paths, nodes, findPath, walkable, inWorld, clearAt, isRoad, isOpen, blockOrigin, hash } from './city.js';
 import { mat, C, winMat, lampMat, buildModel, mergeStatic, tree, makeHuman, animateHuman } from './models.js';
 import { makeVehicle, VEHICLE_KINDS, VEHICLE_R, VEHICLE_HL, VEHICLE_SPEED } from './vehicles.js';
 import { makePerson, ROLE_LIST } from './people.js';
@@ -13,7 +13,7 @@ const SKY = { night: new THREE.Color(0x1d2744), dawn: new THREE.Color(0xf6c79a),
 const PITCH = 0.62, DIST = 60;
 export function webglOk() { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } }
 
-export function createWorld(canvas, { quality = 'medium', onBuilding, onFrame, onNoRoute, hourFn = () => 12 } = {}) {
+export function createWorld(canvas, { quality = 'medium', onBuilding, onNpc, onFrame, onNoRoute, startPos = null, speedFn = () => 1, hourFn = () => 12 } = {}) {
   const audio = createAudio(), opts = { sens: 1, pinch: 1, drawDist: 0, shadows: true, power: false }; let lastDraw = 0, stepAcc = 0;
   let preset = PRESETS[quality] ? quality : 'medium', pr = Math.min(window.devicePixelRatio || 1, PRESETS[preset].pr);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false });
@@ -41,7 +41,7 @@ export function createWorld(canvas, { quality = 'medium', onBuilding, onFrame, o
   mergeStatic(root);
 
   // ——— karakter, pejalan kaki, kendaraan ———
-  const spawn = BY_ID.home.door; const player = makeHuman({ shirt: 0x2f6fbf }); player.scale.setScalar(0.62); player.position.set(spawn.x, 0, spawn.z); root.add(player);
+  const home = BY_ID.home.door, spawn = startPos && Number.isFinite(startPos.x) && Number.isFinite(startPos.z) && inWorld(startPos.x, startPos.z) && clearAt(startPos.x, startPos.z, 0.3) ? startPos : home; const player = makeHuman({ shirt: 0x2f6fbf }); player.scale.setScalar(0.62); player.position.set(spawn.x, 0, spawn.z); root.add(player);
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.65, 24), new THREE.MeshBasicMaterial({ color: 0x2f6fbf, transparent: true, opacity: 0.9, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; player.add(ring); ring.scale.setScalar(1 / 0.62);
   const dest = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.45, 20), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false })); dest.rotation.x = -Math.PI / 2; dest.visible = false; root.add(dest);
   const dotGeo = new THREE.BufferGeometry(), dots = new THREE.Points(dotGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 5, sizeAttenuation: false, depthTest: false, transparent: true, opacity: 0.9 })); dots.renderOrder = 5; dots.frustumCulled = false; root.add(dots);
@@ -80,11 +80,14 @@ export function createWorld(canvas, { quality = 'medium', onBuilding, onFrame, o
   function resolve(ev) {
     const r = rect(); ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam);
     let best = null, bd = Infinity; const hit = new THREE.Vector3(); for (const e of boxes) if (ray.ray.intersectBox(e.box, hit)) { const d = hit.distanceTo(ray.ray.origin); if (d < bd) { bd = d; best = e.b; } }
+    // warga: dekat sinar (kapsul tinggi ±1 unit) dan lebih dekat dari bangunan → Kartu NPC
+    let np = null, nd = Infinity; const q = new THREE.Vector3(); for (const a of peds) { if (!a.mesh.visible) continue; for (const yy of [0.35, 0.75]) { q.set(a.mesh.position.x, yy, a.mesh.position.z); const t0 = Math.max(0, q.clone().sub(ray.ray.origin).dot(ray.ray.direction)), dd = ray.ray.origin.clone().addScaledVector(ray.ray.direction, t0).distanceTo(q); if (dd < 0.42 && t0 < nd && t0 < bd) { nd = t0; np = a; } } }
+    if (np) return { npc: np };
     if (best) return { b: best }; const p = new THREE.Vector3(); return ray.ray.intersectPlane(plane, p) ? { p } : null;
   }
-  function doTap(res) { if (!res) return; if (res.b) { if (res.b.door) goBuilding(res.b.id); onBuilding?.(res.b, false); } else walkTo(res.p.x, res.p.z); }
+  function doTap(res) { if (!res) return; if (res.npc) { audio.ui?.(); onNpc?.({ seed: res.npc.seed, role: ROLE_LIST[res.npc.seed % ROLE_LIST.length] }); return; } if (res.b) { if (res.b.door) goBuilding(res.b.id); onBuilding?.(res.b, false); } else walkTo(res.p.x, res.p.z); }
   let downPick = null;
-  canvas.addEventListener('pointerdown', e => { audio.unlock(); canvas.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); down = { x: e.clientX, y: e.clientY }; drag = false; downPick = pts.size === 1 ? resolve(e) : null; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
+  canvas.addEventListener('pointerdown', e => { audio.unlock(); try { canvas.setPointerCapture(e.pointerId); } catch { /* pointer sintetis / sudah lepas */ } pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); down = { x: e.clientX, y: e.clientY }; drag = false; downPick = pts.size === 1 ? resolve(e) : null; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
   canvas.addEventListener('pointermove', e => { const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
     if (pts.size === 2 && pinch) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); zoomT = clamp(zoomT * Math.pow(d / pinch, opts.pinch), 0.45, 2.6); pinch = d; drag = true; return; }
     if (down && (drag || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8)) { drag = true; follow = false; const s = (2 * (16 / zoom)) / rect().height * opts.sens, cy = Math.cos(yaw), sy = Math.sin(yaw); target.x -= cy * dx * s; target.z += sy * dx * s; target.x -= sy * dy * s / Math.sin(PITCH); target.z -= cy * dy * s / Math.sin(PITCH); target.x = clamp(target.x, T.ox, T.ox + W); target.z = clamp(target.z, T.oz, T.oz + D); } });
@@ -131,7 +134,7 @@ export function createWorld(canvas, { quality = 'medium', onBuilding, onFrame, o
     if (perf.slow > 3 && pr > 0.75) { pr = Math.max(0.75, pr - 0.25); perf.slow = 0; resize(); } perf.slow = perf.ms > 40 ? perf.slow + dt : Math.max(0, perf.slow - dt);
     const hour = hourFn(); let speed = 0;
     if (act > 0) { act -= dt; animateHuman(player, t, 0, 1); if (act <= 0) { const id = pending; pending = null; if (id && BY_ID[id]) onBuilding?.(BY_ID[id], true); } }
-    else if (moving) { const p = route[0], ox = player.position.x, oz = player.position.z, dx = p.x - player.position.x, dz = p.z - player.position.z, d = Math.hypot(dx, dz), step = 3.6 * dt; speed = 1; wish = d > 1e-6 ? { x: dx / d, z: dz / d } : null; curStep = step;
+    else if (moving) { const p = route[0], ox = player.position.x, oz = player.position.z, dx = p.x - player.position.x, dz = p.z - player.position.z, d = Math.hypot(dx, dz), step = 3.6 * dt * Math.max(0.3, Math.min(1, speedFn())); speed = 1; wish = d > 1e-6 ? { x: dx / d, z: dz / d } : null; curStep = step;
       if (d <= step) { player.position.x = p.x; player.position.z = p.z; route.shift(); if (!route.length) { moving = false; dest.visible = false; setRoute([]); arrived(); } } else { player.position.x += dx / d * step; player.position.z += dz / d * step; player.rotation.y = Math.atan2(dx, dz); }
       collide(ox, oz); { const mv = Math.hypot(player.position.x - ox, player.position.z - oz); stuck = moving && mv < step * 0.3 ? stuck + dt : 0; okT = mv >= step * 0.6 ? okT + dt : 0; if (okT > 1.5) { tries = 0; okT = 0; } if (stuck > 0.7) { stuck = 0; replan(); } }
       if (moving) { routeLen = 0; let px = player.position.x, pz = player.position.z; for (const q of route) { routeLen += Math.hypot(q.x - px, q.z - pz); px = q.x; pz = q.z; } }

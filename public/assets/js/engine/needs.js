@@ -4,6 +4,8 @@
 import { NEEDS, NEED_RULES as R, HOME_ACTIONS } from '../data/needs-rules.js';
 import { TIME_RULES as TR } from '../data/time-rules.js';
 import * as CAL from './calendar.js';
+import * as ST from './storage.js';
+export { ST };
 
 let X = null; // konteks dari core: { S, g, day, sec, schedule, liveOn, log, emit, save, ageYears, finQueue, advance }
 export function attach(fn) { X = fn; }
@@ -74,6 +76,7 @@ export function needsTick(g) {
   const x = X(), life = L(); if (!life) return;
   const state = stateAt(g), r = rates(state), d = Math.floor(g / T) - 14, tod = g % T;
   const before = {}; for (const n of NEEDS) before[n.key] = level(n.key);
+  { const ev = ST.wearTick(life); if (ev && ev.type === 'broke') x.log('kehidupan', `Tas rusak karena kelebihan beban. ${ev.moved.length ? 'Barang dipindah ke gudang rumah: ' + ev.moved.join(', ') + '.' : ''}`); }
   for (const n of NEEDS) add(n.key, r[n.key] / 2);
   // kandung kemih
   if ((state === 'school' || state === 'work') && value('bladder') <= R.autoToiletAt) { setVal('bladder', 100); }
@@ -159,11 +162,10 @@ export function overlapReason(min) {
 export function invCount(kind) { return Object.entries(L().inventory).filter(([, v]) => v.kind === kind).reduce((s, [, v]) => s + (v.uses ?? v.qty), 0); }
 function useInv(kind) { const e = Object.entries(L().inventory).find(([, v]) => v.kind === kind && (v.uses ?? v.qty) > 0); if (!e) return false; const v = e[1]; if (v.uses != null) v.uses--; else v.qty--; if ((v.uses ?? v.qty) <= 0) delete L().inventory[e[0]]; return true; }
 export function addInventory(item, qty = 1) {
-  const inv = L().inventory;
-  if (item.upgrade || item.unlock) { L().owned[item.kind] = true; return; }
-  const key = item.kind || item.id;
-  if (!inv[key]) inv[key] = { id: item.id, name: item.name, kind: item.kind || 'konsumsi', qty: 0, uses: item.uses != null ? 0 : undefined, fx: item.fx, min: item.min, health: item.health };
-  if (item.uses != null) inv[key].uses += item.uses * qty; else inv[key].qty += qty;
+  if (item.upgrade || item.unlock) { L().owned[item.kind] = true; return 'owned'; }
+  const where = ST.add(L(), item, qty); // 'inv' | 'stash' (slot penuh → gudang rumah, tidak hilang)
+  if (where === 'stash') X().log('kehidupan', `Inventori penuh — ${item.name} disimpan di gudang rumah.`);
+  return where;
 }
 export function homeAction(id) {
   const a = HOME_ACTIONS.find(x => x.id === id); if (!a) return { ok: false, error: 'Aksi tidak dikenal.' };
