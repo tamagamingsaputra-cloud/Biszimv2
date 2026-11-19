@@ -154,3 +154,46 @@ Pemilik: kerjakan file dari kiri ke kanan (File 1 `BizSim_3D_PRD_Workflow_SkillP
 - Batas jujur: SPBU/Bengkel, Terminal, Dealer menunggu sistem kendaraan/tiket (E1, backlog 4.4/4.5); Polisi/Pemadam menunggu E5 (4.6); kalender hari raya & aktivitas per agama = E3; animasi timbang emas belum.
 - Berikutnya (urut File 1): E1 transportasi & kendaraan (membuka SPBU/Bengkel/Dealer/Terminal), E2 pendidikan, E3 agama & kalender sosial, E4 … ; lalu File 2.
 
+## 21. Sesi v7.6.14 — integrasi cuaca + perbaikan ikon/interaksi 3D (16–17 Nov 2026)
+- Atas permintaan user ("seluruh sistem harus terintegrasi sesuai dokumen"): cuaca/musim kini memengaruhi ekonomi, perjalanan & dunia 3D (lihat TRACE baris C4 integrasi). Temuan audit: hujan hanya turun jam 12–17 sedangkan perjalanan hanya dihitung saat berangkat → dampak nyaris tak pernah terpicu; ditambah **perjalanan pulang** (`commuteHome`, `life.returnDay`).
+- Faktor permintaan dikali bobot 0,35 (hujan ±3,5 jam dari ±10 jam buka). `feasibility` memakai nilai harapan setahun agar sama dengan simulasi harian.
+- 3D UI: bubble terkunci kini solid (bukan tembus pandang) dengan lencana kunci & alasan dipotong 2 baris; kontrol peta/aksi disembunyikan saat bubble terbuka (`:has`); bubble tidak lagi menimpa bilah navigasi (clamp 132px); ikon per jenis item (`itemIcon`: cangkir, mangkuk, roti, pil, sabun, air).
+- Tes baru: worldcycle +5, needs +1 (pulang kehujanan), services +5 (tampilan bubble, warga berteduh). Server suite tetap BLOCKED (tanpa `express`).
+- Catatan: tes `world3d-input` skenario menyelip mobil pernah gagal 1× lalu lulus 2× (flake waktu, bukan regresi).
+- Batas jujur: server CJS tidak punya port cuaca (simulasi bisnis server tidak terdampak); butuh keputusan user sebelum mengubah server. Berikutnya: E1 transportasi & kendaraan.
+
+## 22. Poin 1 (master prompt) — biodata, v7.6.15 (17 Nov 2026)
+- Kolom baru di form buat karakter (`ui/onboarding.js identityFields`) dan Ubah profil: agama, nomor HP game, email game; saran otomatis dari seed/nama (selama belum diubah manual); `idErr` validasi klien.
+- Server: `server/identity-rules.cjs` (PHONE/EMAIL/FAITH) dipakai POST & PATCH `/api/profile`; field opsional → klien lama tetap jalan; profil = JSON di kolom `profile` (tanpa migrasi). `tests/identity-rules.test.mjs` menjaga paritas klien↔server.
+- Core: profil server = sumber identitas; `applyIdentity()` (dipanggil di setEdu/newGameFor/migrate) mencerminkan ke `S.contact`/`S.faith`; `saveIdentity()` = PATCH lalu cerminkan; form kontak Dashboard kini lewat `saveIdentity` (satu jalur). `E.setContact` lama dibiarkan (tidak dipakai UI).
+- Tes: `biodata` 20, `identity-rules` 5, `profile-contact` 6 (stub PATCH memakai aturan server asli). Server sungguhan BLOCKED.
+- Poin 1 disetujui user (17 Nov): yang penting aktivitas agama berjalan → diverifikasi di Poin 2 pada tiga wilayah.
+
+
+## 23. Poin 2 (master prompt) — tiga wilayah, v7.6.16 (18 Nov 2026)
+- Data murni `public/assets/js/world3d/regions.js`: REGIONS {pedesaan, perkotaan, metropolitan} (grid, tema, jalan, bangunan, kepadatan, peran/kendaraan NPC, kode alamat), `regionOfCity` (biodata → wilayah asal), `TRIPS` (rute 3 pasang). Bangunan memakai id layanan yang SAMA dengan 2D (warung, bank, park, …); layanan tiap wilayah = layanan Core yang sama.
+- `city.js`: wilayah AKTIF (`setRegion(id, homeId)`); BUILDINGS/BY_ID/trees/paths/nodes dimutasi di tempat, T/W/D/grid live binding. Bangunan `home` di wilayah selain tempat tinggal = "Penginapan" tidak aktif (`soon`, tanpa istirahat/mandi gratis).
+- `world.js`: `buildLand()` per wilayah; `enterRegion(id,{at,pos})`; adegan perjalanan `startTrip/setTripProgress/endTrip` (bus di jalan antarwilayah, lanskap berubah dari tema asal ke tujuan). Model baru di `models.js`: townhouse, ruko, pasar, gudang, kandang, tower, apartment, mall, govt.
+- Core (`core.js`): `S.world {region,pos,travel}` (migrasi 'kampung'→'pedesaan'), `regionNow/homeRegion/regions/tripFor/travelState/beginTravel/settleTravel`. Perjalanan = aktivitas `travel` (memblokir aksi lain) + `S.world.travel`; tiba otomatis (juga setelah muat ulang/2D).
+- Server: `server/life-catalog.cjs` merchant `busantar` + 3 item tiket (harga/durasi dari server; klien tidak menentukan harga). Tidak ada perubahan skema DB.
+- `address.js` ditulis ulang per wilayah (pure): `ofBuilding(id,P,region)`, `ofResident(seed,P,region)`, `resolve`, `homeRegion`, `ensure(S,P)`; kota/provinsi biodata hanya di wilayah asal.
+- UI: terminal = layanan "Terminal Antarwilayah" (sheet + gelembung tiket per tujuan), HUD wilayah, label & minimap dibangun ulang, peristiwa warga hanya di wilayah tinggal.
+- Tes: `tests/regions.test.mjs` (21), `tests/world3d-regions.test.mjs` (12); tes lama disesuaikan (services memakai `Q.useRegionOf/goRegion`, audio di Perkotaan, foundation 'pedesaan').
+- Batas jujur: endpoint server & DB sungguhan BLOCKED (tanpa express/jaringan); menyetir kendaraan pribadi bebas (E1) belum ada; harga properti per wilayah ditunda ke Poin 10; peristiwa warga hanya di wilayah tinggal; 10 jenis hewan belum dari dokumen.
+- Berikutnya: tunggu persetujuan user Poin 2 → Poin 3 (akun/profil/penyimpanan).
+
+### 23b. Perbaikan lanjutan Poin 2 (19 Nov 2026) — TESTED (browser 13 + node 21 + regresi)
+1. Panel "Peta" memuat bagian "Tiga wilayah": wilayah sekarang ("Kamu di sini"), rumah ("Rumahmu"), waktu bus dari terminal, tombol ke terminal.
+2. Kondisi perjalanan: paparan hujan (WC.commuteExposure 'bus') kini ikut efek perjalanan (`beginTravel` menggabungkan fx hujan, mencatat `rain`).
+3. Profil NPC: baris "Terlihat di" (wilayah — nama) agar lokasi NPC mengikuti wilayah.
+4. Model bus terminal digeser (x=2.7) agar tidak menimpa bangunan terminal.
+5. Tes: langkah "2b peta wilayah" di `tests/world3d-regions.test.mjs`; sheet ditutup & gelembung terminal dibuka ulang sebelum langkah checkout.
+Batas jujur: server/DB suites BLOCKED di sandbox; kendaraan sendiri = E1 mendatang; harga properti per wilayah → Poin 10.
+
+## 24. Poin 3 (master prompt) — akun, profil, penyimpanan, v7.6.17 (19 Nov 2026)
+- Audit: identitas = header `x-visitor-id` (ID `bzv-<uuid>` di localStorage; QA `?visitor=X` → `qa-X`). Tidak ada kata sandi/email asli (data fiktif) → "akun" = kode pemulihan.
+- Server: `server/session-rules.cjs` (murni): `visitorId` (produksi: wajib valid & bukan `qa-`), `checkCreate` (POST /api/profile pada akun yang sudah punya karakter → 409 `exists` kecuali `replace:true`), `checkSave` (save berisi `charId` format CHR-xxxxxxxx milik karakter lain → 409 `char`; ID non-CHR tidak diperiksa agar fixture uji server lama tetap valid). Dipakai di `server.cjs` (vid, POST /api/profile, PUT /api/game).
+- Klien: `ui/api.js` — `?visitor=` hanya di localhost; ID: localStorage → sessionStorage → memori; `uuid()` cadangan (http non-aman); `accountCode/setAccountCode/forgetAccount/accountPersistent`; `E.verifyAccount(code)`; Settings → "Akun & pemulihan" (salin kode, Masuk dengan kode, Keluar); karakter baru dari Settings mengirim `replace:true`; save ditolak `char` → tab berhenti (banner). Avatar localStorage kini try/catch.
+- Tes: `session-rules` 7 (murni), `account` 15 (browser; stub per-pengunjung memakai aturan server asli). `tests/server-db.test.mjs` disesuaikan (`replace:true`) — BLOCKED di sandbox, belum dijalankan.
+- Batas jujur: kode pemulihan = bearer secret (tanpa kata sandi); endpoint & DB asli BLOCKED; save dengan `version` ≠ 2 direset jadi dunia baru dari profil (bukan dimigrasi) — risiko saat VERSION dinaikkan; bila game blob hilang, data server lain (bank/belanja) tetap ada → bisa tak sinkron; isolasi server hanya diaudit lewat sampel query (semua berfilter `visitor`).
+- Berikutnya: tunggu persetujuan user Poin 3 → Poin 4 (pendidikan).

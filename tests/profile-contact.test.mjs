@@ -1,17 +1,19 @@
 // Tes browser 2D: profil menampilkan alamat dunia game + kontak fiktif; form menolak data tidak valid dan menyimpan yang valid.
 // Stub API minimal; dilewati bila Playwright tidak ada.
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict'; import { execSync } from 'node:child_process'; import { fileURLToPath } from 'node:url'; import { createRequire } from 'node:module';
+const IDENT = createRequire(import.meta.url)('../server/identity-rules.cjs');
 const pub = path.join(path.dirname(fileURLToPath(import.meta.url)), '../public'), req = createRequire(import.meta.url);
 let chromium; try { chromium = req('playwright').chromium; } catch { try { chromium = req(execSync('npm root -g').toString().trim() + '/playwright').chromium; } catch { console.log('DILEWATI: Playwright tidak tersedia'); process.exit(0); } }
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
+const PST = { ok: true, charId: 'c1', game: null, edu: { highest: 'Tidak ada', status: 'not-enrolled', wallet: 0, bills: [], reports: [], history: [] }, family: { menengah: { label: 'Menengah', allowance: 0 } }, profile: { name: 'Tes Warga', nickname: 'Tes', seed: 7, birthDate: '2019-07-14', gender: 'L', city: 'Pacitan', province: 'Jawa Timur', family: 'menengah' } }; // "server" stub: PATCH memakai aturan server asli
 const srv = http.createServer((q, s) => { const u = decodeURIComponent(q.url.split('?')[0]);
   if (u.startsWith('/api/')) { s.setHeader('content-type', 'application/json'); const J = o => s.end(JSON.stringify(o));
-    const ST = { ok: true, charId: 'c1', game: null, edu: { highest: 'Tidak ada', status: 'not-enrolled', wallet: 0, bills: [], reports: [], history: [] }, family: { menengah: { label: 'Menengah', allowance: 0 } }, profile: { name: 'Tes Warga', nickname: 'Tes', seed: 7, birthDate: '2019-07-14', gender: 'L', city: 'Pacitan', province: 'Jawa Timur', family: 'menengah' } };
+    const ST = PST;  const _unused = { ok: true, charId: 'c1', game: null, edu: { highest: 'Tidak ada', status: 'not-enrolled', wallet: 0, bills: [], reports: [], history: [] }, family: { menengah: { label: 'Menengah', allowance: 0 } }, profile: { name: 'Tes Warga', nickname: 'Tes', seed: 7, birthDate: '2019-07-14', gender: 'L', city: 'Pacitan', province: 'Jawa Timur', family: 'menengah' } };
     if (u === '/api/state' || u === '/api/edu/advance') return J(ST);
     if (u === '/api/shop/grants') return J({ ok: true, grants: [] });
     if (u === '/api/shop/summary') return J({ ok: true, arrived: [], ready: [], inDelivery: [], processing: [] });
     if (u === '/api/fin/state' || u === '/api/fin/advance') return J({ ok: true, accounts: [], cards: [], tx: [], statements: [], orders: [], pinSet: false, finSeq: 0, cash: 0, lastDay: 0 });
-    q.on('data', () => {}); return q.on('end', () => J({ ok: true })); }
+    let body = ''; q.on('data', d => body += d); return q.on('end', () => { if (u === '/api/profile' && q.method === 'PATCH') { let b = {}; try { b = JSON.parse(body); } catch {} const idn = IDENT.checkIdentity(b); if (idn.error) return J({ ok: false, error: idn.error }); Object.assign(PST.profile, idn.value); return J({ ...PST, changed: Object.keys(idn.value) }); } J({ ok: true }); }); }
   const f = path.join(pub, u === '/' ? 'index.html' : u); if (!f.startsWith(pub)) { s.statusCode = 403; return s.end(); }
   fs.readFile(f, (e, d) => { if (e) { s.statusCode = 404; return s.end('nf'); } s.setHeader('content-type', mime[path.extname(f)] || 'application/octet-stream'); s.end(d); }); });
 await new Promise(r => srv.listen(0, r)); const port = srv.address().port;

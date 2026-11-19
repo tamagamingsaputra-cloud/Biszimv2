@@ -5,6 +5,7 @@ import { icon, rpShort, openDialog, toast, $, esc } from './ui.js';
 import { fmtDay, fmtHMS } from '../engine/calendar.js';
 import { checkReminders } from './reminders.js';
 import { createCharacter } from './onboarding.js';
+import { accountCode, accountPersistent, setAccountCode, forgetAccount } from './api.js';
 
 // Navigasi: sidebar desktop dikelompokkan; mobile memakai 4 tujuan utama + tombol Menu (lembar semua fitur).
 export const NAV = [
@@ -113,7 +114,7 @@ export async function mountShell(pageId, title, opts = {}) {
     el.className = 'sync-dot hide-m' + (s.status === 'error' ? ' error' : '');
     el.textContent = s.status === 'saving' ? 'Menyimpan…' : s.status === 'error' ? 'Gagal menyimpan — dicoba lagi' : s.status === 'saved' ? 'Tersimpan di server' : s.status === 'stale' ? 'Save lebih lama ditolak' : '';
     if (s.status === 'stale' && !$('#stale-banner')) {
-      $('#page').insertAdjacentHTML('afterbegin', `<div class="msg error" id="stale-banner" role="alert" style="margin-bottom:12px">${icon('alert')}<span><b>Jam simulasi di tab ini tertinggal dari server.</b> ${esc(s.error || '')} <button class="btn sm primary" data-act="reload" style="margin-top:6px">Muat ulang</button></span></div>`);
+      $('#page').insertAdjacentHTML('afterbegin', `<div class="msg error" id="stale-banner" role="alert" style="margin-bottom:12px">${icon('alert')}<span><b>Tab ini tidak sinkron dengan server.</b> ${esc(s.error || '')} <button class="btn sm primary" data-act="reload" style="margin-top:6px">Muat ulang</button></span></div>`);
     }
   };
   app.addEventListener('click', e => {
@@ -158,12 +159,25 @@ async function createCharacterLoop(st, opts) {
   return r;
 }
 
+function accountBlock() {
+  const code = accountCode();
+  if (!code) return '<div class="msg info">' + icon('info') + '<span>Mode uji QA (?visitor=): akun uji lokal, tanpa kode pemulihan.</span></div>';
+  return `<p class="subtle" style="margin:0">Akunmu dikenali dari <b>kode pemulihan</b> di perangkat ini (tanpa kata sandi; data game fiktif). Simpan kode ini: dengan kode itu kamu bisa membuka progres yang sama di perangkat/browser lain atau setelah data browser dibersihkan. <b>Jangan bagikan</b> — siapa pun yang memegang kode bisa membuka akunmu.</p>
+    ${accountPersistent() ? '' : '<div class="msg error" role="alert">' + icon('alert') + '<span>Browser ini tidak mengizinkan penyimpanan permanen: akun hanya bertahan selama tab/sesi ini. Salin kode di bawah agar tidak kehilangan progres.</span></div>'}
+    <div class="row wrap"><input class="input mono" id="acc-code" readonly value="${esc(code)}" aria-label="Kode pemulihan" style="flex:1;min-width:220px"><button class="btn" id="acc-copy">${icon('copy')}Salin</button></div>
+    <div class="row wrap"><input class="input mono" id="acc-in" placeholder="Tempel kode pemulihan akun lain" aria-label="Kode akun lain" style="flex:1;min-width:220px"><button class="btn" id="acc-login">Masuk dengan kode</button></div>
+    <div class="msg error" id="acc-err" hidden role="alert"></div>
+    <div><button class="btn" id="acc-logout">Keluar dari perangkat ini</button></div>`;
+}
 function settingsDialog() {
   const S = E.S, P = E.P || {};
   openDialog(`<div class="dlg-h"><h2>Settings</h2><button class="icon-btn" data-close aria-label="Tutup">${icon('x')}</button></div>
   <div class="dlg-b stack">
     <dl class="dl"><dt>Karakter</dt><dd>${esc(S.player.name)}</dd><dt>ID karakter</dt><dd class="mono">${esc(E.EDU?.charId || '—')}</dd><dt>Seed simulasi</dt><dd class="mono">${S.seed}</dd></dl>
     <div class="msg info">${icon('info')}<span>Harga pasar dan bank soal berasal dari engine dengan <b>seed ${S.seed}</b>. Seed dan aksi yang sama menghasilkan hasil yang sama. Progres disimpan di server BizSim.</span></div>
+    <div class="divider"></div>
+    <h3>Akun & pemulihan</h3>
+    ${accountBlock()}
     <div class="divider"></div>
     <h3>Karakter baru</h3>
     <p class="subtle" style="margin:0">Membuat karakter baru memulai dunia simulasi dari awal (usia 6–7 tahun, calon siswa SD, saldo Rp 0). Catatan kelulusan karakter lama tetap tersimpan di Graduation Records.</p>
@@ -179,9 +193,21 @@ function settingsDialog() {
       d.querySelector('#newchar').addEventListener('click', async () => {
         if (!confirm('Buat karakter baru? Dunia simulasi saat ini (saldo, aset, karier, progres sekolah) diganti dengan yang baru.')) return;
         d.close(); E.stop();
-        const r = await createCharacter({ family: E.EDU?.family }, { cancellable: true, seed: S.seed });
+        const r = await createCharacter({ family: E.EDU?.family }, { cancellable: true, seed: S.seed, replace: true });
         if (!r) { E.start(); return; }
         await E.newGameFor(r); location.reload();
+      });
+      const accErr = m => { const e = d.querySelector('#acc-err'); if (e) { e.hidden = !m; e.innerHTML = m ? icon('alert') + '<span>' + esc(m) + '</span>' : ''; } };
+      d.querySelector('#acc-copy')?.addEventListener('click', async () => { const v = d.querySelector('#acc-code').value; try { await navigator.clipboard.writeText(v); toast('Kode pemulihan disalin.'); } catch { d.querySelector('#acc-code').select(); toast('Salin manual: kode sudah dipilih.'); } });
+      d.querySelector('#acc-login')?.addEventListener('click', async () => {
+        const c = d.querySelector('#acc-in').value.trim(); accErr('');
+        if (c === accountCode()) return accErr('Itu kode akun yang sedang dipakai.');
+        const chk = await E.verifyAccount(c); if (!chk.ok) return accErr(chk.error);
+        await E.flush(); if (!setAccountCode(c)) return accErr('Kode tidak valid.'); location.reload();
+      });
+      d.querySelector('#acc-logout')?.addEventListener('click', async () => {
+        if (!confirm('Keluar dari perangkat ini? Progres tetap aman di server, tetapi untuk membukanya lagi kamu butuh kode pemulihan. Pastikan kodenya sudah disalin.')) return;
+        await E.flush(); forgetAccount(); location.reload();
       });
       d.querySelectorAll('[data-skipn]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; b.textContent = 'Memproses…'; E.skipToNextDay(+b.dataset.skipn); await E.syncEducation(); await E.flush(); d.close(); location.reload(); }));
     }

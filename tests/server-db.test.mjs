@@ -64,7 +64,7 @@ try {
     const w = new Database(DB); const old = (await call(P, V, 'GET', '/api/state')).charId;
     w.prepare('INSERT INTO records (id,visitor,char_id,payload,created_at) VALUES (?,?,?,?,?)').run('BZS-OLD-1', V, old, JSON.stringify({ recordId: 'BZS-OLD-1' }), 1);
     assert.equal((await call(P, V, 'GET', '/api/state')).records.length, 1);
-    const fresh = await call(P, V, 'POST', '/api/profile', { ...body, name: 'Karakter Baru' });
+    const fresh = await call(P, V, 'POST', '/api/profile', { ...body, name: 'Karakter Baru', replace: true });
     assert.notEqual(fresh.charId, old); assert.equal(fresh.records.length, 0);
   });
   await t('permintaan rusak menghasilkan JSON, bukan HTML', async () => {

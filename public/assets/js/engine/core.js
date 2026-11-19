@@ -8,11 +8,12 @@ import { hrand, hnorm, clamp } from './rng.js';
 import { initMarket, marketTick, marketDayClose, currentQuote } from './market.js';
 import { initInvest, investDay, holdingValue, holdingNetSale, instrument, bondPricePct } from './invest.js';
 import { catalogById, simulateBusinessDay, restockCost, leadTime, feasibility, capacityOf, conceptFit } from './business.js';
-import { get, post, put } from '../ui/api.js';
+import { get, post, put, patch, api, VISITOR_RE } from '../ui/api.js';
 import * as CR from './creator/studio.js';
 import * as NE from './needs.js';
 import * as FL from './flags.js';
 import * as AD from './address.js';
+import { REGIONS, REGION_IDS, tripBetween } from '../world3d/regions.js';
 import * as CT from './contact.js';
 import * as NK from './npcknow.js';
 import * as OB from './objects.js';
@@ -128,7 +129,7 @@ async function doFlush(keepalive) {
   // Server keuangan sudah mengubah uang tunai (setor/tarik/bayar tunai) setelah save terakhir: terapkan lalu kirim ulang.
   if (r.code === 'finseq') { applyCashAdj(r.adjustments || []); dirty = true; sync.status = 'saving'; setTimeout(() => flush(), 30); }
   if (r.code === 'shopseq') { applyShopGrants(r.grants || []); dirty = true; sync.status = 'saving'; setTimeout(() => flush(), 30); }
-  if (r.code === 'stale') { stale = true; dirty = false; stop(); S.settings.paused = true; sync.status = 'stale'; emit('change'); }
+  if (r.code === 'stale' || r.code === 'char') { stale = true; dirty = false; stop(); S.settings.paused = true; sync.status = 'stale'; emit('change'); }
   emit('sync');
 }
 let stale = false;
@@ -139,7 +140,7 @@ export let P = null;      // profil karakter (biodata) — dari server
 export let EDU = null;    // tampilan pendidikan terbaru dari server (view)
 export function setEdu(view) {
   if (!view || !view.ok) return;
-  EDU = view; P = view.profile;
+  EDU = view; P = view.profile; if (S) applyIdentity();
   if (S && view.edu) {
     const hi = view.edu.highest || 'Tidak ada';
     if (S.player.education !== hi) { S.player.education = hi; if (hi !== 'Tidak ada') log('pendidikan', `Riwayat pendidikan tercatat: ${hi}.`); save(); }
@@ -180,7 +181,7 @@ export function chargeEducation(amount, label) {
   log('pendidikan', label, -amount); save(); emit('change');
 }
 export async function forceSave() { dirty = true; await flush(); }
-export function newGameFor(view, seed) { stop(); freshState(seed || view.profile.seed, view.profile, view.charId); P = view.profile; setEdu(view); dirty = true; return flush(); }
+export function newGameFor(view, seed) { stop(); freshState(seed || view.profile.seed, view.profile, view.charId); P = view.profile; setEdu(view); applyIdentity(); dirty = true; return flush(); }
 
 // ————————————————————————— loop —————————————————————————
 // Simulation clock terpusat. Satu loop (10 Hz) mengukur waktu nyata yang berlalu, mengubahnya menjadi detik game
@@ -364,12 +365,65 @@ export const objectState = id => OB.stateOf(S, id);
 export const npcPrivacy = c => NK.view(S, P, c, dayNow());
 export function askNpc(c, field) { const r = NK.ask(S, P, c, field, dayNow()); if (r.ok) { log('sosial', r.message, null, { src: 'npcknow', data: { npc: c.id, field, granted: !!r.granted } }); save(); } return r; }
 export const contactNow = () => CT.ensure(S, P);
+/** Profil server adalah sumber identitas (nomor/email fiktif & agama); Core hanya mencerminkannya (tanpa sumber data kedua). Aman dipanggil berulang. */
+export function applyIdentity() {
+  if (!S || !P) return; const c = CT.ensure(S, P); let ch = false;
+  if (P.phone && CT.PHONE_RE.test(P.phone) && c.phone !== P.phone) { c.phone = P.phone; ch = true; }
+  if (P.email && CT.EMAIL_RE.test(P.email) && c.email !== P.email) { c.email = P.email; ch = true; }
+  if (P.religion !== undefined && (PP.current(S)?.id || '') !== P.religion) { PP.setFaith(S, P.religion, dayNow()); ch = true; }
+  if (ch) save();
+}
+/** Simpan identitas ke server (sumber utama) lalu cerminkan ke Core. Validasi klien sama dengan server. */
+export async function saveIdentity({ phone, email, religion }) {
+  const np = phone === undefined ? undefined : String(phone).trim(), ne = email === undefined ? undefined : String(email).trim().toLowerCase();
+  const e = (np !== undefined && CT.validatePhone(np, [], CT.ensure(S, P).phone)) || (ne !== undefined && CT.validateEmail(ne)); if (e) return { ok: false, error: e };
+  const r = await patch('/api/profile', { ...(np !== undefined && { phone: np }), ...(ne !== undefined && { email: ne }), ...(religion !== undefined && { religion }) });
+  if (!r.ok) return r; if (!r.profile) return { ok: false, error: 'Respons server tidak memuat profil; perubahan tidak dapat dipastikan tersimpan.' };
+  setEdu(r); const ch = r.changed || [];
+  if (ch.includes('phone') || ch.includes('email')) log('sistem', 'Kontak game diperbarui', null, { src: 'contact' });
+  if (ch.includes('religion')) { const f = PP.current(S); log('kehidupan', f ? `Agama karakter di dunia game: ${f.label}.` : 'Agama karakter dikosongkan.', null, { src: 'faith', data: { faith: f?.id || null } }); }
+  save(); return { ok: true, changed: ch };
+}
 export function setContact(v) { const r = CT.update(S, P, v); if (r.ok) { log('sistem', 'Kontak game diperbarui', null, { src: 'contact' }); save(); } return r; }
 export const addressNow = () => AD.current(S, P);
-export const addressOfBuilding = id => AD.ofBuilding(id, P);
+export const addressOfBuilding = (id, region) => AD.ofBuilding(id, P, region || regionNow());
 export const addressHistory = () => AD.history(S, P);
 export function moveHome(locId) { const r = AD.moveTo(S, P, locId, dayNow()); if (r.ok) { log('sistem', 'Pindah rumah ke ' + r.address.text, null, { src: 'address', loc: r.address.locId }); save(); } return r; }
-export function worldState() { return S.world ||= { region: 'kampung', pos: null }; }
+/** Dunia 3D: S.world = { region, pos, travel }. region = wilayah tempat karakter berada; travel = perjalanan antarwilayah yang sedang berjalan (disimpan → lanjut setelah muat ulang). */
+export function worldState() {
+  const w = S.world ||= { region: null, pos: null };
+  if (w.region === 'kampung') w.region = 'pedesaan'; // save lama: satu-satunya peta = Pedesaan
+  if (!REGIONS[w.region]) w.region = homeRegion();
+  if (w.travel && !REGIONS[w.travel.from] || w.travel && !REGIONS[w.travel.to]) w.travel = null;
+  return w;
+}
+export const homeRegion = () => AD.homeRegion(S, P);
+export const regionNow = () => worldState().region;
+export const regionInfo = id => REGIONS[id || regionNow()] || null;
+export const regions = () => REGION_IDS.map(id => REGIONS[id]);
+export const tripFor = (from, to) => { const t = tripBetween(from, to); return t ? { ...t, from, to } : null; };
+/** Perjalanan aktif: {from,to,startAbs,endAbs,pct,leftSec} atau null. Waktu mengikuti jam game (bisa dipercepat/dijeda sama seperti aktivitas lain). */
+export function travelState() {
+  const t = worldState().travel; if (!t) return null; const now = nowSec();
+  return { ...t, pct: Math.max(0, Math.min(1, (now - t.startAbs) / Math.max(1, t.endAbs - t.startAbs))), leftSec: Math.max(0, t.endAbs - now), done: now >= t.endAbs };
+}
+/** Mulai perjalanan SETELAH tiket dibayar (checkout server). Aktivitas 'travel' memblokir aksi lain sampai tiba. */
+export function beginTravel(to, { source = null } = {}) {
+  const w = worldState(), tr = tripFor(w.region, to); if (!tr) return { ok: false, error: 'Rute tidak tersedia.' };
+  if (w.travel) return { ok: false, error: 'Perjalanan sedang berlangsung.' };
+  const R = REGIONS[to], wx = weatherNow(), ex = WC.commuteExposure('bus', wx), fx = { ...(TRAVEL_FX[tr.item] || {}) }; for (const k of Object.keys(ex || {})) fx[k] = (fx[k] || 0) + ex[k]; // kondisi perjalanan: hujan → kebersihan/suasana hati turun (sama dengan perjalanan harian)
+  const r = NE.start({ kind: 'travel', label: `Perjalanan ke ${R.wilayah}`, min: tr.min, fx, source });
+  if (!r.ok) return r; const a = NE.activityProgress(); w.travel = { from: w.region, to, startAbs: a.startAbs, endAbs: a.endAbs, item: tr.item, source, rain: !!ex }; w.pos = null;
+  log('sistem', `Berangkat ke ${R.wilayah} (${tr.min} menit)${ex ? ' di tengah hujan: kebersihan dan suasana hati akan turun' : ''}.`, null, { src: 'travel', data: { from: w.region, to, rain: !!ex } }); save(); emit('change');
+  return { ok: true, msg: `Berangkat ke ${R.wilayah} — ${tr.min} menit game.`, travel: travelState() };
+}
+const TRAVEL_FX = { 'trip-pedesaan-perkotaan': { energy: -3, stress: 1 }, 'trip-perkotaan-metropolitan': { energy: -2, stress: 1 }, 'trip-pedesaan-metropolitan': { energy: -5, stress: 2 } };
+/** Tiba bila waktu perjalanan habis (juga setelah muat ulang / kembali dari 2D). Mengembalikan wilayah tujuan atau null. */
+export function settleTravel() {
+  const w = worldState(), t = w.travel; if (!t || nowSec() < t.endAbs) return null;
+  NE.checkActivity?.(); w.region = t.to; w.pos = null; w.travel = null; w.arrived = { region: t.to, day: dayNow() };
+  log('sistem', `Tiba di ${REGIONS[t.to].wilayah}.`, null, { src: 'travel', data: { from: t.from, to: t.to } }); save(); emit('change'); return t.to;
+}
 export function setWorldPos(x, z, region) {
   const w = worldState(), nx = Math.round(x * 100) / 100, nz = Math.round(z * 100) / 100;
   if (region) w.region = region;
@@ -881,6 +935,7 @@ export { MARKET_ASSETS, JOB_CATALOG, BUSINESS_CATALOG, LOCATIONS, SUPPLIERS, EVA
 
 NE.attach(() => ({
   S, g: () => S.clock.g, day: dayNow, sec: secOfDay, abs: nowSec, schedule: scheduleOf, liveOn: () => !!S.creator?.live, stale: () => stale,
+  rainFx: (mode, d, h) => WC.commuteExposure(mode, WC.weatherAt(S.seed, d, h + 0.5)),
   log, emit, save, ageYears: () => ageYears() ?? 0, finQueue, advance: s => { advanceSeconds(s); emit('tick', { g: S.clock.g }); emit('change'); },
 }));
 const activityAt = g => { const a = S.life?.activity; if (!a) return false; const t0 = (g - G0) * CAL.SEC_PER_TICK; return a.startAbs < t0 + CAL.SEC_PER_TICK && a.endAbs > t0; };
@@ -900,9 +955,17 @@ function migrate() {
   if (!S.creator) CR.initCreator(S);
   NE.initLife(S); S.fin ||= { outbox: [], payroll: null }; S.fin.outbox ||= []; S.finSeq ||= 0; S.shopSeq ||= 0;
   if (S.youtube) CR.migrateLegacyYoutube(S, dayNow());
-  S.world ||= { region: 'kampung', pos: null };
-  CT.ensure(S, P); AD.ensure(S); NK.ensure(S); OB.ensure(S); WC.ensure(S); PP.ensure(S); // alamat terstruktur (3D PRD §C1); save lama dimigrasi tanpa mengubah data lain
+  CT.ensure(S, P); applyIdentity(); AD.ensure(S, P); worldState(); NK.ensure(S); OB.ensure(S); WC.ensure(S); PP.ensure(S); // alamat terstruktur (3D PRD §C1); save lama dimigrasi tanpa mengubah data lain
   S.evSeq = Math.max(S.evSeq || 0, ...(S.activity || []).map(a => a.id || 0)); // save lama: ID dilanjutkan, tidak bentrok
+}
+/** Periksa kode pemulihan sebelum berpindah akun: hanya diterima bila akun itu ada dan punya karakter (tidak membuat akun baru diam-diam). */
+export async function verifyAccount(code) {
+  const c = String(code || '').trim();
+  if (!VISITOR_RE.test(c)) return { ok: false, error: 'Format kode tidak valid. Kode berbentuk bzv- diikuti huruf/angka.' };
+  const r = await api('GET', '/api/state', undefined, { visitor: c });
+  if (!r.ok) return { ok: false, error: r.error || 'Server tidak merespons.' };
+  if (!r.profile) return { ok: false, error: 'Kode tidak ditemukan: belum ada karakter pada akun itu.' };
+  return { ok: true, name: r.profile.name, charId: r.charId };
 }
 export async function boot({ createCharacter }) {
   let st = await get('/api/state');

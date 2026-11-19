@@ -39,13 +39,13 @@ export function createBubbles(host, world, { toast = () => {}, onOpen = () => {}
     if (!layer || !cur) return; const { opts, title } = level();
     shown = cur.stack.length ? [{ id: '__back', label: 'Kembali', icon: 'close', sub: '' }, ...opts] : opts;
     layer.querySelector('.k-bub-title').innerHTML = `<b>${esc(title)}</b>${cur.subtitle && !cur.stack.length ? `<small>${esc(cur.subtitle)}</small>` : ''}`;
-    layer.querySelector('.k-bubs').innerHTML = shown.map((o, i) => `<button class="k-bub${o.locked ? ' locked' : ''}" data-bub="${esc(o.id)}" data-i="${i}" ${o.locked ? 'aria-disabled="true"' : ''} aria-label="${esc(o.label + (o.sub ? ', ' + o.sub : '') + (o.locked && o.reason ? ', terkunci: ' + o.reason : ''))}">${o.icon ? ic(o.icon) : ''}<b>${esc(o.label)}</b>${o.locked && o.reason ? `<small class="why">${esc(o.reason)}</small>` : o.sub ? `<small>${esc(o.sub)}</small>` : o.children ? '<small>Pilihan ›</small>' : ''}</button>`).join('');
+    layer.querySelector('.k-bubs').innerHTML = shown.map((o, i) => `<button class="k-bub${o.locked ? ' locked' : ''}" data-bub="${esc(o.id)}" data-i="${i}" ${o.locked ? 'aria-disabled="true"' : ''} aria-label="${esc(o.label + (o.sub ? ', ' + o.sub : '') + (o.locked && o.reason ? ', terkunci: ' + o.reason : ''))}">${o.locked ? `<i class="k-lk">${ic('lock')}</i>` : ''}${o.icon ? ic(o.icon) : ''}<b>${esc(o.label)}</b>${o.locked && o.reason ? `<small class="why">${esc(o.reason)}</small>` : o.sub ? `<small>${esc(o.sub)}</small>` : o.children ? '<small>Pilihan ›</small>' : ''}</button>`).join('');
     last = ''; place(); layer.querySelector('.k-bub:not(.locked)')?.focus({ preventScroll: true });
   }
   let last = '';
   function place() {
     if (!layer || !cur) return; const a = cur.anchor(), p = world.project(a.x, a.y, a.z), W = layer.clientWidth || innerWidth, H = layer.clientHeight || innerHeight, n = shown.length;
-    const R = Math.max(70, Math.min(n > 5 ? 136 : 124, Math.min(W, H) / 2 - 62)), cx = Math.max(R + 44, Math.min(W - R - 44, p.x)), cy = Math.max(R + 96, Math.min(H - R - 96, p.y));
+    const R = Math.max(70, Math.min(n > 5 ? 136 : 124, Math.min(W, H) / 2 - 62)), cx = Math.max(R + 44, Math.min(W - R - 44, p.x)), cy = Math.max(R + 96, Math.min(H - R - 132, p.y)); // 132: sisakan ruang untuk bilah navigasi bawah
     const k = `${Math.round(cx)}|${Math.round(cy)}|${n}|${W}|${H}`; if (k === last) return; last = k;
     layer.style.setProperty('--cx', cx + 'px'); layer.style.setProperty('--cy', cy + 'px'); layer.classList.toggle('off', !p.visible);
     layer.querySelectorAll('.k-bub').forEach((el, i) => { const t = -Math.PI / 2 + (i / Math.max(1, n)) * Math.PI * 2; el.style.setProperty('--bx', Math.round(Math.cos(t) * R) + 'px'); el.style.setProperty('--by', Math.round(Math.sin(t) * R) + 'px'); el.style.setProperty('--d', i * 28 + 'ms'); });

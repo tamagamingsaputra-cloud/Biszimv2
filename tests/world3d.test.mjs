@@ -8,7 +8,7 @@ assert.ok(fs.existsSync(new URL('../public/assets/vendor/three/LICENSE', import.
 for (const f of files.filter(x => x.endsWith('.js'))) { const s = rd(f); assert.ok(!/https?:\/\/(cdn|unpkg|cdnjs)/.test(s), `${f}: tanpa CDN`); assert.ok(!/localStorage|sessionStorage|indexedDB/.test(s), `${f}: tanpa penyimpanan sendiri`); assert.ok(!/fetch\(/.test(s), `${f}: 3D tidak memanggil API sendiri`); assert.ok(!/balance\s*[-+]?=[^=]/.test(s), `${f}: tidak mengubah saldo`); }
 assert.ok(/world3d/.test(rd('public/assets/js/ui/shell.js')), 'navigasi 3D');
 for (const h of ['life', 'shop', 'finance', 'index']) assert.ok(fs.existsSync(new URL(`../public/${h}.html`, import.meta.url)), `2D utuh: ${h}.html`);
-const wr = rd('public/assets/js/pages/world3d.js'), city = rd('public/assets/js/world3d/city.js'); assert.ok(wr.includes('webglOk') && wr.includes('index.html'), 'fallback WebGL + tautan 2D');
+const wr = rd('public/assets/js/pages/world3d.js'), city = rd('public/assets/js/world3d/regions.js'); assert.ok(wr.includes('webglOk') && wr.includes('index.html'), 'fallback WebGL + tautan 2D');
 // setiap tautan layanan 3D harus menunjuk halaman 2D yang ada (tidak ada tombol mati)
 const hrefs = [...city.matchAll(/A\('[^']+', '([^']+)'/g)].map(m => m[1]); assert.ok(hrefs.length >= 30, 'aksi layanan terdaftar');
 for (const h of hrefs) assert.ok(fs.existsSync(new URL('../public/' + h.split('#')[0], import.meta.url)), 'halaman tujuan ada: ' + h);

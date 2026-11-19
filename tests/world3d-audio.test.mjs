@@ -16,8 +16,8 @@ try {
   await pg.goto(`http://localhost:${port}/world3d.html?visitor=qa1&q=low`); await pg.waitForFunction(() => window.__bizsimQA && window.__bizsimQA.world, null, { timeout: 40000 }); await pg.waitForTimeout(800);
   await pg.mouse.click(195, 300); await pg.waitForTimeout(600); // gestur nyata → membuka audio
   const R = await pg.evaluate(async () => {
-    const { world: W } = window.__bizsimQA, A = W.audio, C = await import('/assets/js/world3d/city.js'), sleep = ms => new Promise(r => setTimeout(r, ms)), out = {};
-    out.state = A.state; const avg = async (k = 6) => { let s = 0; for (let i = 0; i < k; i++) { await sleep(70); s += A.probe(); } return s / k; };
+    const { world: W, goRegion } = window.__bizsimQA, A = W.audio, C = await import('/assets/js/world3d/city.js'), sleep = ms => new Promise(r => setTimeout(r, ms)), out = {};
+    goRegion('perkotaan'); await sleep(400); /* wilayah dengan pasar/SPBU/kantor (Perkotaan) */ out.state = A.state; const avg = async (k = 6) => { let s = 0; for (let i = 0; i < k; i++) { await sleep(70); s += A.probe(); } return s / k; };
     const put = (x, z) => { W.player.position.set(x, 0, z); W.walkTo(x, z); }; // pindah & hentikan rute lama
     // 1) langkah saat berjalan
     const s0 = A.debug().steps, h = C.BY_ID.home.door; W.player.position.set(h.x, 0, h.z); W.walkTo(h.x + 9, h.z - 0.5); await sleep(3500); out.steps = A.debug().steps - s0;

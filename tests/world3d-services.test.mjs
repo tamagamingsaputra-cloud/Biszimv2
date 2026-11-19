@@ -46,7 +46,7 @@ try {
   const url0 = pg.url().split('#')[0];
   // set jam ke 12:00 & uang tunai cukup
   await pg.evaluate(async () => { const { E } = window.__bizsimQA, CAL = await import('/assets/js/engine/calendar.js'); E.S.settings.paused = true; const Tn = Math.round(86400 / CAL.SEC_PER_TICK); E.S.clock.g += ((Math.round(43200 / CAL.SEC_PER_TICK) - E.tickOfDay()) % Tn + Tn) % Tn; E.S.clock.sec = 0; E.S.player.balance = 500000; });
-  const open = id => pg.evaluate(async id => { const Q = window.__bizsimQA, C = await import('/assets/js/world3d/city.js'); for (let i = 0; i < 6 && Q.NE.activityProgress() && id !== 'home'; i++) { Q.NE.finishNow(); await new Promise(r => setTimeout(r, 150)); } Q.openBuilding(C.BY_ID[id]); await new Promise(r => setTimeout(r, 500)); const el = document.querySelector('.k-sheet'); return { has: !!el?.querySelector('.k-svc'), title: el?.querySelector('h3')?.textContent, buttons: [...el.querySelectorAll('.k-svc button:not([disabled])')].length, links2d: [...el.querySelectorAll('.k-svc a')].length, needs: el.querySelectorAll('.k-need').length, text: el.textContent.slice(0, 400) }; }, id);
+  const open = id => pg.evaluate(async id => { const Q = window.__bizsimQA, C = await import('/assets/js/world3d/city.js'); for (let i = 0; i < 6 && Q.NE.activityProgress() && id !== 'home'; i++) { Q.NE.finishNow(); await new Promise(r => setTimeout(r, 150)); } Q.useRegionOf(id); Q.openBuilding(C.BY_ID[id]); await new Promise(r => setTimeout(r, 500)); const el = document.querySelector('.k-sheet'); return { has: !!el?.querySelector('.k-svc'), title: el?.querySelector('h3')?.textContent, buttons: [...el.querySelectorAll('.k-svc button:not([disabled])')].length, links2d: [...el.querySelectorAll('.k-svc a')].length, needs: el.querySelectorAll('.k-need').length, text: el.textContent.slice(0, 400) }; }, id);
   // 1) Rumah: panel native, tanpa tautan 2D di dalam layanan, aksi benar-benar menjalankan engine
   const H = await open('home'); console.log(JSON.stringify(H).slice(0, 300));
   assert.ok(H.has && H.title === 'Rumah Kamu' && H.needs >= 6 && H.buttons >= 3 && H.links2d === 0, 'panel Rumah native'); ok('Rumah: panel 3D mandiri (kebutuhan + aksi), tanpa tautan 2D');
@@ -188,9 +188,10 @@ try {
   // 12c) Posisi dunia tersimpan di save saat berjalan (V3 §4 / AT-018)
   await pg.evaluate(() => { const W = window.__bizsimQA.world, p = W.player.position; W.walkTo(p.x + 5, p.z); });
   await pg.waitForFunction(() => { const Q = window.__bizsimQA, w = Q.E.S.world, p = Q.world.player.position; return w && w.pos && Math.hypot(w.pos.x - p.x, w.pos.z - p.z) < 6 && w.pos.x !== undefined; }, null, { timeout: 40000 });
-  const sv = await pg.evaluate(() => { const Q = window.__bizsimQA; return { pos: Q.E.S.world.pos, region: Q.E.S.world.region, json: JSON.parse(JSON.stringify(Q.E.S)).world.pos }; });
-  assert.ok(sv.pos && sv.region === 'kampung' && sv.json.x === sv.pos.x); ok('posisi karakter tersimpan di blob save saat bergerak (throttle)');
+  const sv = await pg.evaluate(() => { const Q = window.__bizsimQA; return { pos: Q.E.S.world.pos, region: Q.E.S.world.region, cur: Q.world.region, json: JSON.parse(JSON.stringify(Q.E.S)).world.pos }; });
+  assert.ok(sv.pos && sv.region === sv.cur && ['pedesaan', 'perkotaan', 'metropolitan'].includes(sv.region) && sv.json.x === sv.pos.x); ok('posisi karakter tersimpan di blob save saat bergerak (throttle)');
   // 12d) Alamat terstruktur (3D PRD §C1 / V3 BU §6.4) tampil di lembar bangunan & kontak game tersimpan
+  await pg.evaluate(() => window.__bizsimQA.goRegion('pedesaan'));
   const adr = await pg.evaluate(async () => { const Q = window.__bizsimQA, C = await import('/assets/js/world3d/city.js'); document.querySelectorAll('.k-sheet').forEach(x => x.querySelector('[data-close],.k-x')?.click());
     Q.openBuilding(C.BY_ID.bank); await new Promise(r => setTimeout(r, 500)); const txt = document.querySelector('.k-sheet')?.textContent || '', a = Q.E.addressOfBuilding('bank'); return { txt, a, home: Q.E.addressNow(), c: Q.E.contactNow(), saved: JSON.parse(JSON.stringify(Q.E.S)).address, savedC: JSON.parse(JSON.stringify(Q.E.S)).contact }; });
   assert.ok(adr.a && adr.txt.includes(adr.a.jalan) && adr.txt.includes('No. ' + adr.a.nomor), 'alamat tampil di panel ' + adr.txt.slice(0, 200)); assert.ok(adr.home.locId === adr.saved.current && /^0000-\d{4}-\d{4}$/.test(adr.c.phone) && adr.savedC.email === adr.c.email);
@@ -218,8 +219,13 @@ try {
   assert.ok(bb.bank.includes('panel') && bb.bank.includes('alamat') && /Jl\./.test(bb.addrToast) && bb.stay); ok('Bank: gelembung Panel & Alamat; Alamat menampilkan alamat terstruktur tanpa menutup menu');
   // 13) Warga di jalan ↔ kontak relasi: ketuk warga → Kartu NPC (nyata, dari /api/rel/contact)
   await pg.evaluate(() => document.querySelectorAll('.k-sheet').forEach(x => x.querySelector('[data-close],.k-x')?.click()));
-  const npcTap = await pg.evaluate(async () => { const Q = window.__bizsimQA, W = Q.world, cv = document.querySelector('canvas'), r = cv.getBoundingClientRect(), a = W.actors.peds[0], sl = ms => new Promise(r => setTimeout(r, ms));
-    W.player.position.set(a.mesh.position.x + 1.5, 0, a.mesh.position.z + 1.5); W.target.x = W.player.position.x; W.target.z = W.player.position.z; await sl(900);
+  const npcTap = await pg.evaluate(async () => { const Q = window.__bizsimQA, W = Q.world, cv = document.querySelector('canvas'), r = cv.getBoundingClientRect(), sl = ms => new Promise(r => setTimeout(r, ms)), TH = await import('/assets/vendor/three/three.module.min.js'), CC = await import('/assets/js/world3d/city.js');
+    // pilih warga yang TIDAK terhalang bangunan dari sudut kamera (ketukan nyata pada warga, bukan pada bangunan di depannya); posisi warga terus bergerak → cek ulang tiap 300 ms
+    const free = p => { const v = W.project(p.mesh.position.x, 0.5, p.mesh.position.z), rc = new TH.Raycaster(), nd = new TH.Vector2((v.x / r.width) * 2 - 1, -(v.y / r.height) * 2 + 1); rc.setFromCamera(nd, W.camera); const tp = new TH.Vector3(p.mesh.position.x, 0.5, p.mesh.position.z), dp = rc.ray.origin.distanceTo(tp), h = new TH.Vector3();
+      return v.visible && !p.hid && p.mesh.visible && CC.BUILDINGS.every(b => b.deco || b.kind === 'field' || !rc.ray.intersectBox(new TH.Box3(new TH.Vector3(b.x0 - 0.1, 0, b.z0 - 0.1), new TH.Vector3(b.x1 + 0.1, b.h + 1.2, b.z1 + 0.3)), h) || h.distanceTo(rc.ray.origin) >= dp - 0.2); };
+    let a = W.actors.peds[0]; const ctr = p => { W.player.position.set(p.mesh.position.x + 1.5, 0, p.mesh.position.z + 1.5); W.target.x = W.player.position.x; W.target.z = W.player.position.z; };
+    for (let k = 0; k < 14; k++) { const p = W.actors.peds[k % W.actors.peds.length]; ctr(p); await sl(900); if (free(p)) { a = p; break; } }
+    ctr(a); await sl(120);
     const q = W.project(a.mesh.position.x, 0.5, a.mesh.position.z), ev = t => new PointerEvent(t, { clientX: r.left + q.x, clientY: r.top + q.y, pointerId: 7, pointerType: 'touch', bubbles: true, isPrimary: true });
     cv.dispatchEvent(ev('pointerdown')); cv.dispatchEvent(ev('pointerup')); await sl(1500);
     const L = () => [...document.querySelectorAll('.k-bubs .k-bub')].map(b => b.dataset.bub), bubs = { ids: L(), title: document.querySelector('.k-bub-title')?.textContent, sheet: !!document.querySelector('.k-sheet') };
@@ -281,7 +287,7 @@ try {
   const d1 = await pg.evaluate(async () => { const Q = window.__bizsimQA, E = Q.E, C = await import('/assets/js/world3d/city.js'), sl = ms => new Promise(r => setTimeout(r, ms)), o = {};
     const setHour = h => E.advanceSeconds(((h * 3600 - E.secOfDay()) + 86400) % 86400); const finish = async () => { while (Q.NE.activityProgress()) { Q.NE.finishNow(); await sl(40); } };
     const info = () => [...document.querySelectorAll('.k-bubs .k-bub')].map(b => ({ id: b.dataset.bub, label: b.querySelector('b').textContent, sub: b.querySelector('small')?.textContent || '', locked: b.classList.contains('locked') }));
-    o.ids = ['goldshop', 'dealer', 'police', 'fire', 'park'].map(id => !!C.BY_ID[id]); o.soon = ['dealer', 'police', 'fire', 'spbu', 'terminal'].map(id => !!C.BY_ID[id].soon); o.parkSoon = !!C.BY_ID.park.soon; o.addr = E.addressOfBuilding('goldshop')?.jalan;
+    Q.goRegion('perkotaan'); o.ids = ['goldshop', 'dealer', 'police', 'fire', 'park'].map(id => !!C.BY_ID[id]); o.soon = ['dealer', 'police', 'fire', 'spbu'].map(id => !!C.BY_ID[id].soon); o.terminalActive = !C.BY_ID.terminal.soon; o.parkSoon = !!C.BY_ID.park.soon; Q.goRegion('pedesaan'); o.addr = E.addressOfBuilding('goldshop')?.jalan;
     await finish(); setHour(20); await sl(200); Q.showBuilding(C.BY_ID.goldshop); await sl(400); o.closed = info().find(x => x.id.startsWith('gbuy:'))?.reason ?? info().find(x => x.id.startsWith('gbuy:'))?.sub; o.closedLocked = info().filter(x => x.id.startsWith('gbuy:')).every(x => x.locked); Q.bub.close();
     setHour(10); await sl(200); const cash0 = E.S.player.balance; Q.showBuilding(C.BY_ID.goldshop); await sl(400); o.gold = info(); document.querySelector('[data-bub="gbuy:0.5"]').click(); await sl(500);
     o.cash = cash0 - E.S.player.balance; o.held = E.goldHoldings().reduce((s, h) => s + h.qty, 0); o.price = E.investPrice('emas', 'EMAS');
@@ -290,16 +296,16 @@ try {
     await finish(); Q.showBuilding(C.BY_ID.park); await sl(400); o.park = info(); o.ibadahLocked = info().find(x => x.id === 'park:ibadah'); document.querySelector('[data-bub="park:duduk"]').click(); await sl(500); o.parkAct = !!Q.NE.activityProgress(); await finish();
     E.setFaith('islam'); Q.showBuilding(C.BY_ID.park); await sl(400); o.ibadah = info().find(x => x.id === 'park:ibadah'); document.querySelector('[data-bub="park:ibadah"]').click(); await sl(500); o.ibadahAct = Q.NE.activityProgress() ? E.S.life.activity?.label : null; await finish(); E.setFaith('');
     Q.openBuilding(C.BY_ID.park); await sl(600); o.parkPanel = document.querySelector('.k-svc')?.innerText || ''; document.querySelectorAll('.k-sheet').forEach(x => x.querySelector('.k-x')?.click()); await sl(300);
-    Q.openBuilding(C.BY_ID.dealer); await sl(500); o.dealer = document.querySelector('.k-sheet')?.innerText || ''; document.querySelectorAll('.k-sheet').forEach(x => x.querySelector('.k-x')?.click());
+    Q.goRegion('perkotaan'); Q.openBuilding(C.BY_ID.dealer); await sl(500); o.dealer = document.querySelector('.k-sheet')?.innerText || ''; document.querySelectorAll('.k-sheet').forEach(x => x.querySelector('.k-x')?.click());
     return o; });
   if (process.env.SHOT4) { await pg.evaluate(async () => { const Q = window.__bizsimQA, C = await import('/assets/js/world3d/city.js'); Q.E.advanceSeconds(((10 * 3600 - Q.E.secOfDay()) + 86400) % 86400); Q.world.goBuilding('goldshop'); await new Promise(r => setTimeout(r, 4500)); Q.showBuilding(C.BY_ID.goldshop); await new Promise(r => setTimeout(r, 600)); }); await pg.screenshot({ path: process.env.SHOT4 }); await pg.evaluate(() => window.__bizsimQA.bub.close()); }
-  assert.deepEqual(d1.ids, [true, true, true, true, true]); assert.deepEqual(d1.soon, [true, true, true, true, true]); assert.equal(d1.parkSoon, false); assert.equal(d1.addr, 'Jl. Dahlia');
+  assert.deepEqual(d1.ids, [true, true, true, true, true]); assert.deepEqual(d1.soon, [true, true, true, true]); assert.equal(d1.terminalActive, true, 'terminal kini aktif (tiket antarwilayah)'); assert.equal(d1.parkSoon, false); assert.equal(d1.addr, 'Jl. Dahlia');
   assert.ok(d1.closedLocked, 'Toko Emas tutup malam: opsi beli terkunci: ' + d1.closed); assert.ok(d1.gold.some(x => x.id === 'gbuy:0.1' && /Rp/.test(x.sub)) && d1.gold.some(x => x.id === 'grp:gjual'), JSON.stringify(d1.gold));
   assert.ok(Math.abs(d1.cash - Math.round(d1.price * 0.5)) <= 1 && Math.abs(d1.held - 0.5) < 1e-9, 'beli emas lewat gelembung memotong saldo & mencatat kepemilikan di Core: ' + JSON.stringify(d1)); assert.ok(d1.sellOpts.some(x => x.id.startsWith('gsell:') && /≈/.test(x.sub)) && d1.back > 0 && d1.left === 0, 'jual: ' + JSON.stringify(d1));
   assert.ok(/harga emas/i.test(d1.panel) && /beli emas/i.test(d1.panel), 'panel Toko Emas: ' + d1.panel.slice(0, 200)); ok('Toko Emas: tutup malam (terkunci); buka siang → beli 0,5 g & jual lewat gelembung memakai mesin Investasi yang sama (saldo & kepemilikan Core); panel menampilkan harga & beli-kembali');
   assert.ok(d1.park.some(x => x.id === 'park:duduk') && d1.park.some(x => x.id === 'park:jalan') && d1.ibadahLocked.locked && /agama/i.test(d1.ibadahLocked.sub) && d1.parkAct, 'taman: ' + JSON.stringify(d1.park)); assert.ok(!d1.ibadah.locked && /Salat/.test(d1.ibadah.label) && /Salat/.test(d1.ibadahAct || ''), 'ibadah sesuai agama: ' + JSON.stringify(d1.ibadah) + d1.ibadahAct); assert.ok(/santai di taman/i.test(d1.parkPanel) && /tempat ibadah/i.test(d1.parkPanel));
   ok('Taman aktif (duduk/jalan → aktivitas Core); Tempat ibadah terkunci tanpa agama, setelah memilih Islam menawarkan "Salat & berdoa" dan menjalankannya; panel Taman & Ibadah');
-  assert.ok(/belum aktif/i.test(d1.dealer) && /sistem 2D|bab E1/.test(d1.dealer)); ok('Dealer/Polisi/Pemadam/SPBU/Terminal tetap jujur "belum aktif" dengan ketergantungan yang jelas');
+  assert.ok(/belum aktif/i.test(d1.dealer) && /sistem 2D|bab E1/.test(d1.dealer)); ok('Dealer/Polisi/Pemadam/SPBU tetap jujur "belum aktif" dengan ketergantungan yang jelas');
   // 14) Tanya info lewat gelembung: submenu tetap terbuka & nilai muncul di sublabel
   await pg.evaluate(() => document.querySelectorAll('.k-sheet').forEach(x => x.querySelector('.k-x')?.click()));
   const ab = await pg.evaluate(async () => { const Q = window.__bizsimQA, sl = ms => new Promise(r => setTimeout(r, ms)); await Q.showNpc({ seed: 0, role: 'x' }); await sl(400);
@@ -308,6 +314,23 @@ try {
     return { before, after: sub('ask:religion'), open: !!document.querySelector('.k-bub-layer'), save: JSON.stringify(Q.E.S.npcKnow).includes('religion') }; });
   assert.ok(/^(Islam|Kristen|Katolik|Hindu|Buddha|Konghucu)$/.test(ab.after) && ab.open, 'agama terbuka lewat gelembung: ' + JSON.stringify(ab)); ok('Tanya info → Agama lewat gelembung: terbuka bila cukup dekat, menu tetap terbuka, nilai tampil');
   await pg.evaluate(() => window.__bizsimQA.bub.close());
+  // Tampilan gelembung (v7.6.14): terkunci solid + lencana kunci, ikon item berbeda, kontrol peta tersembunyi, tidak menimpa bilah navigasi
+  const vis = await pg.evaluate(async () => { const Q = window.__bizsimQA, C = await import('/assets/js/world3d/city.js'), CAL = await import('/assets/js/engine/calendar.js'), sl = ms => new Promise(r => setTimeout(r, ms));
+    const setH = h => { const Tn = Math.round(86400 / CAL.SEC_PER_TICK); Q.E.S.clock.g += ((Math.round(h * 3600 / CAL.SEC_PER_TICK) - Q.E.tickOfDay()) % Tn + Tn) % Tn; Q.E.S.clock.sec = 0; };
+    Q.bub.close(); await sl(300); setH(3); Q.showBuilding(C.BY_ID.goldshop); await sl(500);
+    const lk = [...document.querySelectorAll('.k-bub.locked')], l0 = lk[0], cs = l0 && getComputedStyle(l0), badge = l0 && !!l0.querySelector('.k-lk'), why = l0?.querySelector('small.why'), heights = lk.map(e => e.getBoundingClientRect().height);
+    const lockedInfo = { n: lk.length, opacity: cs?.opacity, badge, whyLines: why ? getComputedStyle(why).webkitLineClamp : null, maxH: Math.max(0, ...heights) };
+    const hid = ['.k-right', '.k-act', '.k-mini'].map(q => { const e = document.querySelector(q); return e ? getComputedStyle(e).opacity : '0'; });
+    Q.bub.close(); await sl(300); setH(12); Q.showBuilding(C.BY_ID.warung); await sl(500);
+    const icons = [...document.querySelectorAll('[data-bub^="buy:"]')].map(b => ({ id: b.dataset.bub, svg: b.querySelector('.k-ic svg')?.innerHTML.length || 0, html: b.querySelector('.k-ic')?.innerHTML }));
+    const navTop = document.querySelector('.k-nav')?.getBoundingClientRect().top ?? innerHeight, lowest = Math.max(...[...document.querySelectorAll('.k-bub')].map(b => b.getBoundingClientRect().bottom));
+    Q.bub.close(); await sl(300); return { lockedInfo, hid, icons, navTop, lowest }; });
+  assert.ok(vis.lockedInfo.n > 0 && vis.lockedInfo.opacity === '1' && vis.lockedInfo.badge && vis.lockedInfo.maxH < 130, 'bubble terkunci solid, berlencana kunci, tinggi wajar: ' + JSON.stringify(vis.lockedInfo)); ok('bubble terkunci: solid (tidak tembus pandang), ada lencana kunci, alasan dipotong 2 baris');
+  assert.ok(vis.hid.every(o => +o < 0.1), 'kontrol peta tersembunyi saat bubble terbuka: ' + vis.hid); ok('kontrol peta/aksi tersembunyi saat menu gelembung terbuka');
+  assert.ok(new Set(vis.icons.map(i => i.html)).size >= 2, 'ikon item warung beragam: ' + vis.icons.map(i => i.id + ':' + i.svg)); ok('ikon item belanja berbeda per jenis (bukan seragam)');
+  assert.ok(vis.lowest <= vis.navTop + 2, `bubble tidak menimpa bilah navigasi (${vis.lowest} vs ${vis.navTop})`); ok('bubble tidak menimpa bilah navigasi bawah');
+  const shel = await pg.evaluate(() => { const w = window.__bizsimQA.world, a = w.stats(); w.setWeather({ rain: true, heavy: true }); const b = w.stats(); w.setWeather({ rain: true, heavy: false }); const c = w.stats(); w.setWeather({ rain: false }); const d = w.stats(); return { all: a.peds, out0: a.pedsOut, heavy: b.pedsOut, light: c.pedsOut, dry: d.pedsOut }; });
+  assert.ok(shel.out0 === shel.all && shel.heavy <= shel.light && shel.heavy < shel.all && shel.dry === shel.all, 'warga berteduh saat hujan (lebat ≥ ringan) dan kembali saat cerah: ' + JSON.stringify(shel)); ok(`cuaca 3D: warga berteduh (${shel.all} → ${shel.light} hujan, ${shel.heavy} lebat) & kembali saat cerah`);
   assert.deepEqual(errs, [], 'tanpa galat JS'); ok('tanpa galat JS');
   console.log(`\n${n} uji layanan 3D mandiri lulus`);
 } finally { await b.close(); srv.close(); }

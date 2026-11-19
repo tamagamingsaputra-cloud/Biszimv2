@@ -219,22 +219,22 @@ function profile() {
     <p class="subtle" style="margin:8px 0 0">Hari ke-${d + 1} · ${fmtDay(d, 'long')}. Tanggal mengikuti kalender game (12 bulan × 30 hari). Usia memakai skala hidup dipercepat: 1 tahun ajaran (56 hari game) = 1 tahun usia. <a href="calendar.html">Buka kalender</a></p>
   </div>`;
   const avatarKey = `bizsim-avatar:${V?.charId || 'local'}`;
-  const selectedAvatar = Math.max(1, Math.min(6, Number(localStorage.getItem(avatarKey) || 1)));
+  let selectedAvatar = 1; try { selectedAvatar = Math.max(1, Math.min(6, Number(localStorage.getItem(avatarKey) || 1))); } catch { /* storage diblokir: pakai avatar bawaan */ }
   const currentAvatar = $('#profile [data-current-avatar]');
   if (currentAvatar) currentAvatar.src = `assets/img/avatars/avatar-${selectedAvatar}.svg`;
   $('#profile .avatar-picker')?.querySelectorAll('[data-avatar]').forEach(btn => {
     btn.setAttribute('aria-pressed', String(Number(btn.dataset.avatar) === selectedAvatar));
     btn.onclick = () => {
       const n = Math.max(1, Math.min(6, Number(btn.dataset.avatar) || 1));
-      localStorage.setItem(avatarKey, String(n));
+      try { localStorage.setItem(avatarKey, String(n)); } catch { /* storage diblokir: pilihan hanya untuk sesi ini */ }
       if (currentAvatar) currentAvatar.src = `assets/img/avatars/avatar-${n}.svg`;
       $('#profile .avatar-picker')?.querySelectorAll('[data-avatar]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
     };
   });
   $('#profile .dl')?.insertAdjacentHTML('afterend', `<form class="row wrap" data-contact style="gap:8px;margin:10px 0 0;align-items:flex-end"><label class="field" style="flex:1 1 150px"><span>Nomor HP game</span><input class="input" name="phone" value="${esc(E.contactNow().phone)}" inputmode="numeric" maxlength="14" autocomplete="off"></label><label class="field" style="flex:1 1 190px"><span>Email game</span><input class="input" name="email" value="${esc(E.contactNow().email)}" maxlength="45" autocomplete="off"></label><label class="field" style="flex:1 1 150px"><span>Agama karakter (opsional)</span><select class="input" name="faith"><option value="">Belum dipilih</option>${E.FAITHS.map(f => `<option value="${f.id}"${E.faithNow()?.id === f.id ? ' selected' : ''}>${esc(f.label)}</option>`).join('')}</select></label><button class="btn sm" type="submit">Simpan</button><small class="subtle" style="flex-basis:100%">Fiktif & hanya berlaku di dunia game (nomor 0000-…, email @bizsim.test). Tidak ada SMS/email sungguhan; jangan isi data asli. Agama dipakai untuk tempat ibadah di dunia 3D dan boleh dikosongkan.</small></form>`);
-  $('#profile [data-contact]')?.addEventListener('submit', ev => { ev.preventDefault(); const f = ev.target, r = E.setContact({ phone: f.phone.value, email: f.email.value }); if (r.ok) { const fr = E.setFaith(f.faith.value); if (!fr.ok) return toast(fr.error, 'error'); E.emit('change'); render(); toast('Kontak & agama game disimpan.', 'ok'); } else toast(r.error, 'error'); });
+  $('#profile [data-contact]')?.addEventListener('submit', ev => { ev.preventDefault(); const f = ev.target; E.saveIdentity({ phone: f.phone.value, email: f.email.value, religion: f.faith.value }).then(r => { if (r.ok) { E.emit('change'); render(); toast('Kontak & agama game disimpan di server.', 'ok'); } else toast(r.error, 'error'); }); });
   $('#profile [data-edit-profile]').onclick = async () => {
-    const r = await editProfile(E.P || {}, { gameDay: E.dayNow() });
+    const r = await editProfile(E.P || {}, { gameDay: E.dayNow(), contact: E.contactNow(), religion: E.faithNow()?.id || '' });
     if (!r) return;
     E.setEdu(r); if (E.S) { E.S.player.name = r.profile.name; E.save(); }
     E.emit('change'); render(); toast(r.changed?.length ? 'Profil diperbarui dan disimpan di server.' : 'Tidak ada perubahan.', 'ok');

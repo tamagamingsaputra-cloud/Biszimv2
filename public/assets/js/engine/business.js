@@ -1,6 +1,7 @@
 // BUSINESS ENGINE — simulasi harian per unit bisnis + simulasi kelayakan (Monte Carlo deterministik).
 import { BUSINESS_CATALOG, LOCATIONS, SUPPLIERS } from '../data/business-catalog.js';
 import { hrand, hnorm, clamp } from './rng.js';
+import * as WC from './worldcycle.js';
 
 export const catalogById = id => BUSINESS_CATALOG.find(b => b.id === id);
 const SPOIL = { 'F&B': 0.03, Ritel: 0.003, Manufaktur: 0.004 };
@@ -12,7 +13,7 @@ export function capacityOf(cat, b, ownerBusy) {
 }
 
 /** Model permintaan — dipakai oleh simulasi harian DAN simulasi kelayakan (asumsi yang sama). */
-export function demandModel(cat, loc, p, eco, noiseZ, weekday, daysOpen) {
+export function demandModel(cat, loc, p, eco, noiseZ, weekday, daysOpen, wxf = 1) {
   const priceFactor = Math.pow(p.price / cat.refPrice, -cat.elasticity);
   const mkt = 1 + 0.35 * Math.log10(1 + p.marketingDaily / Math.max(10_000, cat.refPrice * 2));
   const rating = 0.7 + 0.12 * p.rating;
@@ -20,7 +21,7 @@ export function demandModel(cat, loc, p, eco, noiseZ, weekday, daysOpen) {
   const wk = (weekday === 0 || weekday === 6) ? (['F&B', 'Ritel', 'Jasa'].includes(cat.sector) ? 1.15 : 0.85) : 1;
   const sd = { Rendah: 0.15, Sedang: 0.22, Tinggi: 0.3 }[cat.risk.level] || 0.2;
   const noise = Math.exp(sd * noiseZ - sd * sd / 2);
-  return cat.baseDemand * (p.fit || 1) * loc.traffic * eco.consumer * priceFactor * mkt * rating * ramp * wk * noise;
+  return cat.baseDemand * (p.fit || 1) * loc.traffic * eco.consumer * priceFactor * mkt * rating * ramp * wk * noise * wxf; // wxf: dampak cuaca (worldcycle.demandFactor); 1 bila tidak ada
 }
 
 export function simulateBusinessDay(b, eco, seed, day, weekday, ownerBusy) {
@@ -29,7 +30,7 @@ export function simulateBusinessDay(b, eco, seed, day, weekday, ownerBusy) {
   const arrived = [];
   b.pending = b.pending.filter(o => { if (o.arriveDay <= day) { b.stock += o.qty; b.stockValue += o.cost; arrived.push(o); return false; } return true; });
   const daysOpen = day - b.openedDay;
-  const demand = demandModel(cat, loc, b, eco, hnorm(seed, 'biz', b.bid, day), weekday, daysOpen);
+  const demand = demandModel(cat, loc, b, eco, hnorm(seed, 'biz', b.bid, day), weekday, daysOpen, WC.demandFactor(cat.sector, WC.planOf(seed, day)));
   const cap = capacityOf(cat, b, ownerBusy);
   let sold = Math.min(demand, cap, cat.stockBased ? b.stock : Infinity);
   sold = cat.unit === 'proyek-hari' ? Math.round(sold * 10) / 10 : Math.floor(sold);
@@ -66,7 +67,7 @@ export function conceptFit(cat, z) { const sd = { Rendah: 0.15, Sedang: 0.25, Ti
 export function restockCost(cat, supplierId, qty) { return Math.round(qty * cat.unitCost * SUPPLIERS[supplierId].costMult); }
 export function leadTime(seed, b, supplierId, day) {
   const s = SUPPLIERS[supplierId];
-  return s.leadDays + (hrand(seed, 'lead', b.bid, day, b.pending.length) > s.reliability ? 1 + Math.floor(hrand(seed, 'lead2', b.bid, day) * 2) : 0);
+  return s.leadDays + WC.supplyDelay(WC.planOf(seed, day)) + (hrand(seed, 'lead', b.bid, day, b.pending.length) > s.reliability ? 1 + Math.floor(hrand(seed, 'lead2', b.bid, day) * 2) : 0);
 }
 
 /**
@@ -84,7 +85,7 @@ export function feasibility(seed, typeId, locId, opts, eco, ownerBusy, runs = 12
     for (let d = 0; d < 60; d++) {
       const z = hnorm(seed, 'feas', typeId, locId, r, d);
       const ecoR = { ...eco, consumer: eco.consumer * Math.exp(0.05 * hnorm(seed, 'feasEco', r)) };
-      const demand = demandModel(cat, loc, p, ecoR, z, d % 7, d);
+      const demand = demandModel(cat, loc, p, ecoR, z, d % 7, d, WC.expectedDemandFactor(cat.sector));
       const cap = capacityOf(cat, { staff, capacityMult: capMult }, ownerBusy);
       const sold = Math.min(demand, cap);
       const profit = sold * (p.price - cat.unitCost) - (cat.fixedMonthly + loc.rentMonthly) / 30 - staff * cat.staffSalary / 30 - p.marketingDaily;

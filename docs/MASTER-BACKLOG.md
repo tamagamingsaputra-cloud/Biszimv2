@@ -43,7 +43,7 @@ Label: NOT STARTED · IN PROGRESS · PARTIAL · IMPLEMENTED · TESTED · BLOCKED
 | 2.6 | Jalan: aspal/tol/jembatan/tanah/batu, rusak & perbaikan | V3 §13; BU §7 | NOT STARTED |
 | 2.7 | Air: sungai/danau/laut/pelabuhan, tepi/area aman | BU §7 | NOT STARTED |
 | 2.8 | Konstruksi bertahap (lahan→fondasi→struktur→operasional); zoning | V3 §3; V4 §6 | NOT STARTED |
-| 2.9 | Cuaca & musim per iklim; utilitas listrik/air; bencana | v1.2 §2; V4 §5 | **PARTIAL v7.6.12** — cuaca+musim (iklim tropis 2 musim) & 4 peristiwa dasar (genangan, listrik padam, dst.) TESTED di `engine/worldcycle.js`; per-iklim lain, utilitas penuh, bencana, dampak ekonomi belum |
+| 2.9 | Cuaca & musim per iklim; utilitas listrik/air; bencana | v1.2 §2; V4 §5 | **PARTIAL v7.6.14** — dampak ke bisnis/kelayakan/pasokan/perjalanan/warga 3D kini TESTED (klien); server belum. Cuaca+musim (iklim tropis 2 musim) & 4 peristiwa dasar (genangan, listrik padam, dst.) TESTED di `engine/worldcycle.js`; per-iklim lain, utilitas penuh, bencana, dampak ekonomi belum |
 | 2.10 | Audio, pengaturan, aksesibilitas 3D | BU §9 | TESTED (audio 12 uji) |
 
 ## TIER 3 — NPC, dialog, animasi

@@ -5,6 +5,8 @@ const crypto = require('crypto');
 const express = require('express');
 const C = require('./catalog.cjs');
 const CAL = require('./calendar.cjs');
+const IDENT = require('./identity-rules.cjs');
+const SESS = require('./session-rules.cjs'); // akun/sesi/simpanan (Poin 3)
 
 // Vercel Functions memiliki filesystem sementara. Di Vercel, wajib memakai database
 // Turso/libSQL terkelola; jangan pernah diam-diam jatuh kembali ke /tmp.
@@ -80,12 +82,7 @@ const MID = [R.midDay, R.midDay + 2], FIN = [R.finalDay, R.finalDay + 2], REMEDI
 
 // Identitas pemain. Di produksi (Vercel/Turso) ID wajib valid — tidak ada fallback bersama 'local-dev'
 // (semua pengunjung tanpa header akan berbagi satu profil). Fallback hanya untuk server lokal.
-const VID_RE = /^[A-Za-z0-9_.:-]{6,120}$/;
-const vid = req => {
-  const raw = String(req.get('x-visitor-id') || (PROD ? '' : req.get('x-dev-visitor')) || '').trim().slice(0, 120);
-  if (PROD) return VID_RE.test(raw) ? raw : '';
-  return raw || 'local-dev';
-};
+const vid = req => SESS.visitorId(req.get('x-visitor-id') || (PROD ? '' : req.get('x-dev-visitor')), { prod: PROD });
 const now = () => Date.now();
 const rid = (p = '') => p + crypto.randomBytes(6).toString('hex');
 const round = (x, n = 1) => Math.round(x * 10 ** n) / 10 ** n;
@@ -346,7 +343,7 @@ const RELATION = require('./relation.cjs')(app, { db, tx, vid, rid, now, fail, g
 app.put('/api/game', (req, res) => {
   const p = getPlayer(vid(req)); if (!p || !p.profile) return fail(res, 'Profil belum dibuat.', 404);
   const game = req.body && req.body.game;
-  if (!game || typeof game !== 'object') return fail(res, 'Format save tidak valid.');
+  const sv = SESS.checkSave(p, game); if (!sv.ok) return res.status(sv.status).json({ ok: false, code: sv.code, error: sv.error });
   // Uang tunai yang sudah diubah server keuangan (fin_seq) tidak boleh tertimpa save lama.
   const missing = FINANCE.checkSeq(p.visitor, game);
   if (missing) return res.status(409).json({ ok: false, code: 'finseq', adjustments: missing, error: 'Save menunggu penyesuaian uang tunai dari server keuangan.' });
@@ -366,12 +363,15 @@ app.put('/api/game', (req, res) => {
 });
 app.post('/api/profile', (req, res) => {
   const b = req.body || {}, v = vid(req);
+  const ck = SESS.checkCreate(getPlayer(v), b); if (!ck.ok) return res.status(ck.status).json({ ok: false, code: ck.code, error: ck.error });
   const name = String(b.name || '').trim().slice(0, 40), city = String(b.city || ''), family = String(b.family || 'menengah');
   const birth = String(b.birthDate || ''); const gameDay = Number(b.gameDay) || 0;
   if (name.length < 2) return fail(res, 'Nama karakter minimal 2 huruf.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(birth)) return fail(res, 'Tanggal lahir tidak valid.');
   if (!FAMILY[family]) return fail(res, 'Latar keluarga tidak dikenal.');
+  const idn = IDENT.checkIdentity(b); if (idn.error) return fail(res, idn.error); // nomor/email fiktif & agama (opsional)
   const profile = { name, nickname: String(b.nickname || name.split(' ')[0]).slice(0, 20), gender: b.gender === 'P' ? 'P' : 'L', birthDate: birth, birthPlace: String(b.birthPlace || city).slice(0, 40), city, province: String(b.province || ''), guardian: String(b.guardian || '').slice(0, 40), aspiration: String(b.aspiration || '').slice(0, 40), family, aptitude: 40 + Math.round(C.hash(b.seed || 20260105, 'apt', name) * 30), seed: Number(b.seed) || 20260105, createdAt: now() };
+  Object.assign(profile, idn.value);
   const age = ageAt(profile, gameDay);
   if (age < 6 || age > 7) return fail(res, `Skenario standar dimulai dari SD kelas 1 untuk usia 6–7 tahun (usia dari tanggal lahir: ${age}).`);
   const charId = 'CHR-' + crypto.randomBytes(4).toString('hex').toUpperCase();
@@ -403,6 +403,8 @@ app.patch('/api/profile', (req, res) => {
     const a0 = ageAt({ birthDate: bd }, 0); if (a0 < 6 || a0 > 7) return fail(res, `Tanggal lahir harus memberi usia 6–7 tahun di hari ke-1 (hasil: ${a0} tahun).`);
     pr.birthDate = bd; changed.push('birthDate');
   }
+  const idn = IDENT.checkIdentity(b); if (idn.error) return fail(res, idn.error);
+  for (const [k, v] of Object.entries(idn.value)) if (v !== pr[k]) { pr[k] = v; changed.push(k); }
   if (!pr.nickname) pr.nickname = pr.name.split(' ')[0];
   pr.updatedAt = now(); p.profile = pr; savePlayer(p); res.json({ ...view(p), changed });
 });

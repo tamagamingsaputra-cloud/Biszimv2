@@ -3,7 +3,7 @@
 // Nomor: 0000-dddd-dddd (awalan 0000 tidak pernah ada di dunia nyata). Email: nama@bizsim.test (TLD .test dicadangkan RFC 2606).
 // Disimpan di S.contact (blob save yang sama) — tidak ada tabel/sumber data baru.
 export const PHONE_RE = /^0000-\d{4}-\d{4}$/, EMAIL_DOMAIN = 'bizsim.test';
-const EMAIL_RE = /^[a-z0-9][a-z0-9._-]{1,30}[a-z0-9]@bizsim\.test$/;
+export const EMAIL_RE = /^[a-z0-9][a-z0-9._-]{1,30}[a-z0-9]@bizsim\.test$/;
 const h = (s, k) => { let x = 2166136261 >>> 0; for (const c of `${s}|${k}`) x = Math.imul(x ^ c.charCodeAt(0), 16777619) >>> 0; return x; };
 const slug = s => String(s || 'pemain').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, '').slice(0, 20) || 'pemain';
 
@@ -26,7 +26,7 @@ export const validateEmail = v => EMAIL_RE.test(String(v || '').trim().toLowerCa
 /** Pastikan S.contact ada; save lama mendapat nomor/email default tanpa mengubah data lain. */
 export function ensure(S, P) {
   const seed = P?.seed ?? S?.seed ?? 0, c = S.contact ||= {};
-  c.phone ||= phoneFor(seed, 'player'); c.email ||= emailFor(P?.nickname || P?.name, seed); return c;
+  c.phone ||= (P?.phone && PHONE_RE.test(P.phone) ? P.phone : phoneFor(seed, 'player')); c.email ||= (P?.email && EMAIL_RE.test(P.email) ? P.email : emailFor(P?.nickname || P?.name, seed)); return c;
 }
 export function update(S, P, { phone, email }, taken = []) {
   const c = ensure(S, P), np = phone === undefined ? c.phone : String(phone).trim(), ne = email === undefined ? c.email : String(email).trim().toLowerCase();

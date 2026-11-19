@@ -91,7 +91,10 @@ export function needsTick(g) {
   for (const fm of R.familyMeals) if (tod === fm.h * 2 + (fm.m >= 30 ? 1 : 0) && life.autoMeals) familyMeal(g, d, fm, state);
   // perjalanan harian (sekali per hari sekolah/kerja, saat jam masuk)
   const sch = x.schedule(d), h = tod / 2, startH = sch.school?.[0] ?? sch.work?.[0];
-  if (startH != null && h === startH && life.commuteDay !== d) commute(d);
+  if (startH != null && h === startH && life.commuteDay !== d) commute(d, h);
+  // perjalanan pulang (saat jam selesai): hanya paparan cuaca — tarif & kelelahan dasar sudah dihitung pada perjalanan berangkat
+  const endH = (sch.school ?? sch.work)?.[1];
+  if (endH != null && h === endH && life.commuteDay === d && life.returnDay !== d) commuteHome(d, h);
   // log saat masuk kondisi kritis (sekali per penurunan)
   for (const n of NEEDS) { const lv = level(n.key); if (lv === 'critical' && before[n.key] !== 'critical') x.log('kehidupan', `${n.label} ${n.invert ? 'sangat tinggi' : 'kritis'} (${Math.round(value(n.key))}). ${n.effect}`); }
   // aktivitas selesai di tick ini
@@ -112,12 +115,18 @@ function familyMeal(g, d, fm, state) {
 export const COMMUTE_FX = {
   jalan: { energy: -6, hygiene: -6, stress: 2 }, sepeda: { energy: -4, hygiene: -4, mood: 1 }, bus: { energy: -2, stress: 1 }, ojek: { energy: -1 },
 };
-function commute(d) {
+function commute(d, h) {
   const x = X(), life = L(); life.commuteDay = d;
   let mode = life.commute || 'jalan';
   if (mode === 'sepeda' && !life.owned.sepeda) mode = 'jalan';
   applyFx(COMMUTE_FX[mode]);
+  const rainFx = x.rainFx?.(mode, d, h); if (rainFx) { applyFx(rainFx); x.log('transport', `Perjalanan ${mode === 'bus' ? 'menunggu bus' : mode} di tengah hujan: kebersihan dan suasana hati turun.`); } // cuaca (C4)
   if (mode === 'bus' || mode === 'ojek') x.finQueue({ kind: 'commute', mode, day: d });
+}
+function commuteHome(d, h) {
+  const x = X(), life = L(); life.returnDay = d;
+  let mode = life.commute || 'jalan'; if (mode === 'sepeda' && !life.owned.sepeda) mode = 'jalan';
+  const rainFx = x.rainFx?.(mode, d, h); if (rainFx) { applyFx(rainFx); x.log('transport', `Pulang ${mode === 'bus' ? 'naik bus' : mode} kehujanan: kebersihan dan suasana hati turun.`); }
 }
 /** Dipanggil engine keuangan bila tarif perjalanan gagal dibayar: karakter berjalan kaki. */
 export function commuteFallback(mode, reason) {

@@ -70,4 +70,18 @@ t('penyesuaian tunai server: idempoten per seq & transfer internal tidak dihitun
   E.applyCashAdj([{ seq: 2, delta: -15000, cat: 'makan' }]);
   assert.equal(S.player.balance, b0 - 65000); assert.equal(S.finSeq, 2); assert.deepEqual(S.today.expense, { makan: 15000 });
 });
+
+// ——— Cuaca → perjalanan: kehujanan saat pulang kerja ———
+{
+  const WC = await import(ROOT + 'public/assets/js/engine/worldcycle.js'), JC = await import(ROOT + 'public/assets/js/data/job-catalog.js');
+  const job = JC.JOB_CATALOG.find(j => j.type === 'full'); S.career.job = { jobId: job.id, startDay: 0 }; S.life.commute = 'jalan';
+  const goTo = (d, h) => { while (E.dayNow() < d) E.advanceSeconds(Math.min(21600, (d - E.dayNow()) * 86400 - E.secOfDay() || 21600)); while (E.secOfDay() < h * 3600) E.advanceSeconds(Math.min(1800, h * 3600 - E.secOfDay())); };
+  const isWk = d => { const w = E.weekdayOf ? E.weekdayOf(d) : (d % 7); return w >= 1 && w <= 5; };
+  const find = rain => { for (let d = E.dayNow() + 1; d < E.dayNow() + 400; d++) if (isWk(d) && E.scheduleOf(d).work && WC.weatherAt(S.seed, d, E.scheduleOf(d).work[1] + 0.5).rain === rain) return d; throw new Error('hari uji tidak ditemukan'); };
+  const run = (d) => { goTo(d, 16.5); const hyg0 = S.life.needs.hygiene, n0 = S.activity.filter(a => a.type === 'transport' && /hujan/.test(a.text)).length; goTo(d, 17.5); return { returned: S.life.returnDay === d, logs: S.activity.filter(a => a.type === 'transport' && /hujan/.test(a.text)).length - n0, hyg0 }; };
+  t('pulang kerja saat hujan: tercatat kehujanan (kebersihan & mood turun) — hari kering: tidak ada log hujan', () => {
+    const dRain = find(true), r = run(dRain); assert.ok(r.returned, 'perjalanan pulang diproses'); assert.equal(r.logs, 1, 'tepat satu catatan kehujanan');
+    const dDry = find(false), q = run(dDry); assert.ok(q.returned); assert.equal(q.logs, 0, 'hari kering tanpa catatan hujan');
+  });
+}
 console.log(`\n${n} uji kebutuhan lulus`); process.exit(0);

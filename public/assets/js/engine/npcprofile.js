@@ -23,7 +23,7 @@ export function detail(prof) {
 }
 
 /** Tingkat 3 — Full Profile: 8 tab. Baris `ask` = info tertutup (bisa ditanyakan); `note` = penjelasan jujur bila data belum ada. */
-export function tabs(prof, privRows = []) {
+export function tabs(prof, privRows = [], seen = null) {
   const c = prof.contact, links = prof.links || [], loans = prof.loans || [], xf = prof.transfers || [], tl = prof.timeline || prof.memories || [];
   const out = {};
   out.identitas = { rows: [row('Nama', c.name), row('Usia', c.age != null ? c.age + ' tahun' : null), row('Kategori', c.catLabel), row('Kepribadian', c.persLabel), row('Minat', (c.interests || []).join(', ')), row('Tujuan', c.goal), row('Pertama bertemu', c.metDay != null ? 'Hari ke-' + c.metDay : null)], priv: [priv(privRows, 'phone'), priv(privRows, 'religion')].filter(Boolean) };
@@ -32,7 +32,7 @@ export function tabs(prof, privRows = []) {
   out.karier = { rows: [row('Pekerjaan', c.job)], note: 'Jadwal kerja dan riwayat karier NPC belum tercatat.' };
   out.sosial = { rows: [row('Hubungan', c.catLabel), row('Percaya', Math.round(c.trust ?? 0) + '/100'), row('Dekat', Math.round(closeOf(c)) + '/100'), row('Reputasi', c.rep != null ? Math.round(c.rep) + '/100' : null), row('Ketersediaan', c.avail?.ok === false ? (c.avail.why || 'Tidak tersedia') : 'Bisa dihubungi'), row('Terhubung dengan', links.map(l => l.name + (l.type ? ` (${l.type})` : '')).join(', ') || 'Belum ada tautan')] };
   out.keuangan = { rows: [row('Pinjaman denganmu', loans.length ? loans.map(l => `${l.dir === 'owed_me' ? 'dia berutang' : 'kamu berutang'} sisa ${rp(l.remaining)}${l.status ? ' · ' + l.status : ''}`).join('; ') : 'Tidak ada'), row('Transfer terakhir', xf.length ? xf.slice(0, 3).map(x => `${x.dir === 'in' ? 'masuk' : 'keluar'} ${rp(x.amount)}`).join('; ') : 'Belum ada')], priv: [priv(privRows, 'finance')].filter(Boolean) };
-  out.lokasi = { rows: [], priv: [priv(privRows, 'address')].filter(Boolean), note: 'Posisi NPC secara langsung belum dilacak; hanya alamat tinggal yang bisa diketahui.' };
+  out.lokasi = { rows: seen ? [row('Terlihat di', seen)] : [], priv: [priv(privRows, 'address')].filter(Boolean), note: 'Posisi NPC secara langsung belum dilacak; yang diketahui hanya alamat tinggal dan wilayah tempat kamu terakhir bertemu dengannya.' };
   out.riwayat = { rows: tl.slice(0, 12).map(t => ({ label: t.kind || 'Kejadian', value: t.text })), note: tl.length ? '' : 'Belum ada kejadian penting.' };
   return out;
 }

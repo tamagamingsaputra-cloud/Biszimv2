@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import * as W from '../public/assets/js/engine/worldcycle.js';
 import * as CAL from '../public/assets/js/engine/calendar.js';
+import * as BZ from '../public/assets/js/engine/business.js';
+import { LOCATIONS } from '../public/assets/js/data/business-catalog.js';
 let pass = 0, fail = 0; const t = (n, f) => { try { f(); pass++; console.log('  ok  ' + n); } catch (e) { fail++; console.log('  GAGAL ' + n + '\n     ' + e.message); } };
 const SEED = 4242, fxLog = [], logs = [];
 const env = (x = {}) => ({ applyFx: fx => fxLog.push(fx), log: (txt, m) => logs.push([txt, m]), ...x });
@@ -60,5 +62,28 @@ t('sync idempoten; catch-up memproses hari terlewat berurutan; save lama tidak m
 t('riwayat tertutup dibatasi; ID event unik & naik', () => {
   const S = {}; for (let d = 0; d < 400; d++) W.sync(S, SEED, d, env()); const ids = S.wevents.items.map(i => i.id); assert.equal(new Set(ids).size, ids.length);
   assert.ok(S.wevents.items.filter(i => i.status === 'diabaikan' || i.status === 'selesai').length <= 30);
+});
+
+// ——— Integrasi cuaca → ekonomi & perjalanan ———
+t('permintaan: hujan menurunkan F&B/Ritel, sektor online/B2B tidak terpengaruh, hari cerah = 1', () => {
+  const rainy = { rainy: true, kind: 'hujan' }, heavy = { rainy: true, kind: 'hujan-lebat' }, dry = { rainy: false, kind: 'cerah' };
+  assert.equal(W.demandFactor('F&B', dry), 1); assert.ok(W.demandFactor('F&B', rainy) < 1); assert.ok(W.demandFactor('F&B', heavy) < W.demandFactor('F&B', rainy));
+  assert.equal(W.demandFactor('E-commerce', heavy), 1); assert.equal(W.demandFactor('Jasa B2B', heavy), 1); assert.ok(W.demandFactor('F&B', heavy) > 0.9, 'dampak sehari wajar (<10%)');
+});
+t('nilai harapan faktor: <1 untuk F&B, =1 untuk E-commerce; antara 0,9–1', () => { const e = W.expectedDemandFactor('F&B'); assert.ok(e < 1 && e > 0.9, e); assert.equal(W.expectedDemandFactor('E-commerce'), 1); });
+t('simulasi bisnis harian benar-benar lebih rendah saat hujan lebat dibanding hari cerah (seed & noise sama)', () => {
+  const cat = BZ.catalogById('restoran'), loc = Object.values(LOCATIONS)[0], p = { price: cat.refPrice, marketingDaily: 0, rating: 3, fit: 1 }, eco = { consumer: 1 };
+  const a = BZ.demandModel(cat, loc, p, eco, 0, 3, 30, 1), b = BZ.demandModel(cat, loc, p, eco, 0, 3, 30, W.demandFactor(cat.sector, { rainy: true, kind: 'hujan-lebat' }));
+  assert.ok(b < a && b / a > 0.9, `${b} vs ${a}`);
+});
+t('logistik: hujan lebat menunda kiriman pemasok +1 hari; hari lain tidak', () => {
+  const heavyDay = dayWhere(d => W.planOf(SEED, d).kind === 'hujan-lebat'), dryDay = dayWhere(d => W.planOf(SEED, d).kind === 'cerah');
+  assert.equal(W.supplyDelay(W.planOf(SEED, heavyDay)), 1); assert.equal(W.supplyDelay(W.planOf(SEED, dryDay)), 0);
+});
+t('perjalanan: kehujanan menurunkan kebersihan/mood bagi jalan/sepeda/bus; ojek tertutup; hujan lebat ×1,5; tanpa hujan = null', () => {
+  const r = { rain: true, heavy: false }, h = { rain: true, heavy: true };
+  assert.ok(W.commuteExposure('jalan', r).hygiene < 0); assert.equal(W.commuteExposure('ojek', r), null); assert.equal(W.commuteExposure('jalan', { rain: false }), null);
+  assert.equal(W.commuteExposure('jalan', h).hygiene, Math.round(W.commuteExposure('jalan', r).hygiene * 1.5 * 10) / 10);
+  assert.ok(W.commuteExposure('bus', r).hygiene > W.commuteExposure('jalan', r).hygiene, 'bus lebih terlindung daripada jalan kaki');
 });
 console.log(`worldcycle: ${pass} lulus, ${fail} gagal`); process.exit(fail ? 1 : 0);

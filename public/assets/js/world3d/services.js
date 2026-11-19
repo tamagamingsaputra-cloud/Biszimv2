@@ -51,6 +51,13 @@ async function buy(id, ctx) {
   } });
   return done;
 }
+/** Tiket bus antarwilayah (katalog server: merchant 'busantar'). Perjalanan dimulai SETELAH checkout sukses; tidak ada tiket ganda karena Core menolak perjalanan kedua. */
+export async function buyTrip(to, ctx) {
+  const tr = E.tripFor(E.regionNow(), to), it = tr && F.item(tr.item); if (!tr || !it) { ctx.toast('Rute belum tersedia. Periksa koneksi lalu coba lagi.'); return false; }
+  const blocked = why(tr.min); if (blocked) { ctx.toast(blocked); return false; }
+  let ok = false; await openCheckout({ merchant: 'busantar', items: [{ id: it.id, qty: 1 }], title: `Tiket ke ${E.regionInfo(to).wilayah}`, onSuccess: r => { const res = E.beginTravel(to, { source: r.txn?.id }); ok = res.ok; ctx.res(res); } });
+  return ok;
+}
 /** Dipakai juga oleh menu gelembung 3D (objek rumah/toko): beli satu barang lewat checkout yang sama. Mengembalikan true bila selesai dibayar. */
 export const buyItem = buy;
 /** Makan di rumah (anak: ditanggung wali; dewasa: lewat checkout rumah). Mengembalikan true bila aktivitas dimulai. */
@@ -324,7 +331,7 @@ function profileHtml(prof) {
   let body = '';
   if (lvl === 'quick') body = `<p class="k-note">Minat: ${esc((c.interests || []).join(', ') || '—')}<br>Tujuan: ${esc(c.goal || '—')}</p><div class="k-sec">Ingatannya tentangmu</div>${(prof.memories || []).length ? prof.memories.map(m => `<p class="k-note" style="margin:4px 0">${esc(m.text)}</p>`).join('') : '<p class="k-note">Belum ada kejadian penting.</p>'}`;
   else if (lvl === 'detail') body = `<div class="k-sec">Status saat ini</div>${kvRows(PF.detail(prof))}`;
-  else { const T = PF.tabs(prof, E.npcPrivacy(c)), cur = PF.TABS.some(t => t.id === SO.tab) ? SO.tab : 'identitas', t = T[cur];
+  else { const T = PF.tabs(prof, E.npcPrivacy(c), SO.seen), cur = PF.TABS.some(t => t.id === SO.tab) ? SO.tab : 'identitas', t = T[cur];
     body = `<div class="k-seg" role="tablist" style="flex-wrap:wrap;margin-top:8px">${PF.TABS.map(x => `<button role="tab" data-so="tab:${x.id}" aria-selected="${x.id === cur}" aria-pressed="${x.id === cur}">${esc(x.label)}</button>`).join('')}</div><div class="k-sec">${esc(PF.TABS.find(x => x.id === cur).label)}</div>${kvRows(t.rows)}${(t.priv || []).map(privRow).join('')}${t.note ? `<p class="k-note">${esc(t.note)}</p>` : ''}`; }
   return `<div class="k-rt" style="justify-items:start"><button class="k-btn" data-so="chat:${esc(c.id)}">← Percakapan</button></div>
     <div class="k-sec">${esc(c.name)}${SO.role ? ` <span class="k-tag">${esc(SO.role)}</span>` : ''}</div><p class="k-note"><b>${esc(q.catLabel)}</b> · ${esc(q.persLabel)}<br>${q.age} tahun · ${esc(q.job)}<br>Suasana hati: ${esc(q.moodLabel)}</p>
@@ -345,7 +352,7 @@ function socialHtml() {
 }
 // Warga di dunia 3D ↔ kontak sistem relasi: warga ke-k (peran = ROLE_LIST) memakai kontak ke-(k mod jumlah kontak). Deterministik, tanpa data baru.
 export async function npcPrep(npc, view = 'profile') {
-  SO.keep = true; SO.role = npc.role; SO.view = 'list'; await soLoad();
+  SO.keep = true; SO.role = npc.role; SO.seen = npc.region && E.regionInfo(npc.region) ? `${E.regionInfo(npc.region).wilayah} — ${E.regionInfo(npc.region).name}` : null; SO.view = 'list'; await soLoad();
   const cs = SO.ov?.contacts || []; if (!cs.length) { SO.keep = false; return false; }
   SO.id = cs[npc.seed % cs.length].id; SO.lvl = 'quick'; SO.view = view; await soLoad(); return SO.view === view;
 }
@@ -403,6 +410,15 @@ function marketHtml() {
   const la = MK.la; if (!la) return `${err}<p class="k-note">Memuat marketplace…</p>`;
   return `${err}<p class="k-note">Empat marketplace fiktif dengan biaya dan promo berbeda. Akun dibuat per marketplace.</p>` + la.markets.map(m => row(m.name, `${m.tagline} · ★ ${m.rating} · ${m.productCount} produk · ${m.account ? '@' + m.account.username + (m.account.loggedIn ? ' (masuk)' : '') : 'belum punya akun'}`, `<button class="k-btn pri" data-mk="open:${esc(m.id)}">${m.account?.loggedIn ? 'Buka' : m.account ? 'Masuk' : 'Daftar'}</button>`)).join('');
 }
+SERVICES.terminal = {
+  title: 'Terminal Antarwilayah', icon: 'bus',
+  html: () => { const here = E.regionNow(), m = F.merchant('busantar'), ts = E.travelState(), open = m ? F.openNow(m) : false;
+    const rows = E.regions().filter(r => r.id !== here).map(r => { const tr = E.tripFor(here, r.id), it = tr && F.item(tr.item); if (!it) return row(r.wilayah, 'Tiket belum termuat. Periksa koneksi.', ''); const reason = !open ? 'Terminal tutup (05:00–22:00).' : why(tr.min);
+      return row(`${r.wilayah} — ${r.name}`, `${tr.min} menit · ${fxText(it.fx)} · ${r.blurb}`, `<b>${rp(it.price)}</b>${btn(`data-trip="${esc(r.id)}"`, 'Beli tiket', reason, true)}`); }).join('');
+    return `${activityHtml()}${ts ? `<div class="k-note" role="status">Dalam perjalanan ke <b>${esc(E.regionInfo(ts.to).wilayah)}</b> — ${Math.round(ts.pct * 100)}%.</div>` : ''}<div class="k-sec">Kamu di ${esc(E.regionInfo(here).wilayah)} · ${esc(E.regionInfo(here).name)}</div>${rows}
+    <p class="k-note">Perjalanan memakan waktu game dan ditampilkan di jalan antarwilayah. Kendaraan pribadi (menyetir sendiri) hadir di versi mendatang.</p>`; },
+  bind: (el, ctx) => el.addEventListener('click', e => { const b = e.target.closest('[data-trip]'); if (b) buyTrip(b.dataset.trip, ctx); }),
+};
 SERVICES.hub = { title: 'Pusat Marketplace', icon: 'store', html: marketHtml, prepare: () => { MK.view = 'launcher'; return mkLoad(); },
   bind: (el, ctx) => {
     const go = async (view, extra = {}) => { Object.assign(MK, { view }, extra); await mkLoad(); ctx.refresh(); };

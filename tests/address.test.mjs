@@ -7,7 +7,7 @@ const t = (n, f) => { try { f(); pass++; console.log('  ok  ' + n); } catch (e) 
 const P = { city: 'Pacitan', province: 'Jawa Timur' };
 
 t('setiap bangunan peta punya alamat lengkap (wilayah→kota→kec→desa→jalan→nomor→ID)', () => {
-  const list = AD.addressable(); assert.equal(list.length, 18);
+  const list = AD.addressable(); assert.equal(list.length, 17);
   for (const b of list) { const a = AD.ofBuilding(b.id, P); for (const k of ['wilayah', 'kota', 'provinsi', 'kecamatan', 'desa', 'jalan', 'locId', 'kawasan']) assert.ok(a[k], b.id + ' ' + k); assert.ok(Number.isInteger(a.nomor)); assert.ok(a.text.includes(a.jalan) && a.text.includes('Pacitan')); }
 });
 t('lahan/hutan bukan alamat', () => assert.equal(AD.ofBuilding('field', P), null));
@@ -16,7 +16,7 @@ t('ID lokasi unik & pasangan (jalan,nomor) unik', () => {
   assert.equal(new Set(as.map(a => a.locId)).size, as.length); assert.equal(new Set(as.map(a => a.jalan + '|' + a.nomor)).size, as.length);
 });
 t('koordinat dunia ada di dalam peta', () => { for (const b of AD.addressable()) { const a = AD.ofBuilding(b.id, P); assert.ok(inWorld(a.x, a.z), b.id); } });
-t('kota & provinsi mengikuti biodata (tidak ada sumber kedua)', () => { assert.equal(AD.ofBuilding('home', { city: 'Madiun', province: 'Jawa Timur' }).kota, 'Madiun'); assert.equal(AD.ofBuilding('home', null).kota, ''); });
+t('kota & provinsi mengikuti biodata (tidak ada sumber kedua)', () => { assert.equal(AD.ofBuilding('home', { city: 'Madiun', province: 'Jawa Timur' }).kota, 'Madiun'); assert.equal(AD.ofBuilding('home', null).kota, 'Kab. Tanah Hijau', 'tanpa biodata → nama kota fiktif wilayah, bukan kosong'); });
 t('resolve: ID → alamat sama; ID asing → null', () => { const a = AD.ofBuilding('bank', P); assert.deepEqual(AD.resolve(a.locId, P), a); assert.equal(AD.resolve('XXX', P), null); });
 t('rumah warga: unik per seed, virtual, tidak bentrok dengan bangunan', () => {
   const rs = Array.from({ length: 200 }, (_, s) => AD.ofResident(s, P));

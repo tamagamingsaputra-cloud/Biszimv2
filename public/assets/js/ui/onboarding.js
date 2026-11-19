@@ -1,6 +1,8 @@
 // Pembuatan karakter — biodata disimpan di server (POST /api/profile). Skenario standar: mulai sebagai calon siswa SD.
 import { post, patch } from './api.js';
 import { icon, esc, rp, openDialog } from './ui.js';
+import * as CT from '../engine/contact.js';
+import { FAITHS } from '../engine/publicplaces.js';
 
 export const CITIES = [
   ['Pacitan', 'Jawa Timur'], ['Malang', 'Jawa Timur'], ['Surabaya', 'Jawa Timur'], ['Sleman', 'DI Yogyakarta'],
@@ -10,8 +12,23 @@ export const ASPIRATIONS = ['Belum ditentukan', 'Wirausaha', 'Guru', 'Dokter', '
 // Rentang usia 6–7 tahun pada hari ke-1 kalender hidup (5 Januari 2026).
 const MIN_BIRTH = '2018-01-06', MAX_BIRTH = '2020-01-05';
 
+
+/** Kolom identitas: agama + nomor/email FIKTIF (3D PRD §C2/§E3). `v` = nilai awal. */
+const identityFields = (v = {}) => `
+        <label class="field"><span>Agama</span><select class="input" name="religion" aria-describedby="onb-rel-h"><option value="">Belum dipilih</option>${FAITHS.map(f => `<option value="${f.id}"${v.religion === f.id ? ' selected' : ''}>${esc(f.label)}</option>`).join('')}</select><small class="subtle" id="onb-rel-h">Dipakai untuk aktivitas ibadah di dunia game. Tidak dibagikan ke karakter lain tanpa aturan privasi.</small></label>
+        <label class="field"><span>Nomor HP game</span><input class="input" name="phone" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="0000-1234-5678" value="${esc(v.phone || '')}"><small class="subtle">Nomor fiktif berawalan 0000 — bukan nomor asli.</small></label>
+        <label class="field span2"><span>Email game</span><input class="input" type="text" inputmode="email" name="email" maxlength="45" autocomplete="off" autocapitalize="none" placeholder="nama@bizsim.test" value="${esc(v.email || '')}"><small class="subtle">Email fiktif berakhiran @bizsim.test — jangan isi email asli.</small></label>`;
+
+/** Validasi identitas sisi klien (sama dengan server). Mengembalikan { field, msg } atau null. */
+export function idErr(fd) {
+  const p = CT.validatePhone(fd.phone); if (p) return { field: 'phone', msg: p };
+  const e = CT.validateEmail(fd.email); if (e) return { field: 'email', msg: e };
+  if (fd.religion && !FAITHS.some(f => f.id === fd.religion)) return { field: 'religion', msg: 'Agama tidak dikenal.' };
+  return null;
+}
+
 /** Menampilkan formulir karakter. Resolve dengan state server setelah profil tersimpan. */
-export function createCharacter(st, { cancellable = false, seed = 20260105 } = {}) {
+export function createCharacter(st, { cancellable = false, seed = 20260105, replace = false } = {}) {
   return new Promise(resolve => {
     const fam = st.family || {};
     const wrap = document.createElement('div'); wrap.className = 'onb'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'onb-t');
@@ -33,7 +50,7 @@ export function createCharacter(st, { cancellable = false, seed = 20260105 } = {
         <label class="field"><span>Kota domisili</span><select class="input" name="city">${CITIES.map(([c, p]) => `<option value="${c}" data-prov="${p}">${c} — ${p}</option>`).join('')}</select><small class="subtle">Sekolah di kota lain memakai biaya transportasi 2×.</small></label>
         <label class="field"><span>Nama wali</span><input class="input" name="guardian" maxlength="40" placeholder="mis. Ibu Rahma"></label>
         <label class="field"><span>Cita-cita (bisa diubah nanti)</span><select class="input" name="aspiration">${ASPIRATIONS.map(a => `<option>${a}</option>`).join('')}</select></label>
-        <label class="field"><span>Seed simulasi</span><input class="input" name="seed" inputmode="numeric" value="${seed}"><small class="subtle">Seed yang sama menghasilkan pasar & bank soal yang sama (reproducible).</small></label>
+        <label class="field"><span>Seed simulasi</span><input class="input" name="seed" inputmode="numeric" value="${seed}"><small class="subtle">Seed yang sama menghasilkan pasar & bank soal yang sama (reproducible).</small></label>${identityFields({ phone: CT.phoneFor(seed, 'player') })}
       </div>
       <fieldset class="field" style="margin-top:14px"><legend>Latar ekonomi keluarga</legend>
         <div class="onb-fam">${Object.entries(fam).map(([k, f], i) => `<label class="onb-opt"><input type="radio" name="family" value="${k}" ${k === 'menengah' ? 'checked' : ''}><span><b>${esc(f.label)}</b><br><span class="subtle">Dana pendidikan dari wali ${rp(f.perTerm)} per periode · uang saku ${rp(f.allowance)}/hari sekolah</span></span></label>`).join('')}</div>
@@ -55,14 +72,18 @@ export function createCharacter(st, { cancellable = false, seed = 20260105 } = {
       ageEl.textContent = `Usia pada hari ke-1: ${a} tahun${a < 6 || a > 7 ? ' — skenario standar butuh 6–7 tahun' : ''}`;
     };
     f.birthDate.addEventListener('input', showAge); showAge();
+    let mailTouched = false, phoneTouched = false; f.email.addEventListener('input', () => { mailTouched = true; }); f.phone.addEventListener('input', () => { phoneTouched = true; });
+    const suggest = () => { const sd = Number(f.seed.value) || 20260105; if (!phoneTouched) f.phone.value = CT.phoneFor(sd, 'player'); if (!mailTouched) f.email.value = CT.emailFor(f.nickname.value || (f.name.value || '').split(' ')[0], sd); };
+    ['name', 'nickname', 'seed'].forEach(k => f[k].addEventListener('input', suggest)); suggest();
     wrap.querySelectorAll('[data-cancel]').forEach(b => b.addEventListener('click', () => { wrap.remove(); resolve(null); }));
     f.addEventListener('submit', async ev => {
       ev.preventDefault(); err.hidden = true;
       const fd = Object.fromEntries(new FormData(f));
       if ((fd.name || '').trim().length < 2) { err.hidden = false; err.innerHTML = `${icon('alert')}<span>Nama karakter minimal 2 huruf.</span>`; f.name.focus(); return; }
+      const bad = idErr(fd); if (bad) { err.hidden = false; err.innerHTML = `${icon('alert')}<span>${esc(bad.msg)}</span>`; f[bad.field].focus(); return; }
       const city = CITIES.find(c => c[0] === fd.city);
       const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Menyimpan…';
-      const r = await post('/api/profile', { ...fd, province: city?.[1] || '', seed: Number(fd.seed) || 20260105, gameDay: 0 });
+      const r = await post('/api/profile', { ...fd, province: city?.[1] || '', seed: Number(fd.seed) || 20260105, gameDay: 0, ...(replace && { replace: true }) });
       if (!r.ok) { btn.disabled = false; btn.innerHTML = `${icon('check')}Simpan & mulai dari SD`; err.hidden = false; err.innerHTML = `${icon('alert')}<span>${esc(r.error)}</span>`; return; }
       wrap.remove(); resolve(r);
     });
@@ -71,7 +92,7 @@ export function createCharacter(st, { cancellable = false, seed = 20260105 } = {
 }
 
 /** Dialog ubah biodata (disimpan di server lewat PATCH /api/profile). Resolve dengan state server baru atau null. */
-export function editProfile(P, { gameDay = 0 } = {}) {
+export function editProfile(P, { gameDay = 0, contact = {}, religion = '' } = {}) {
   return new Promise(resolve => {
     let done = null;
     const cityOpts = CITIES.some(c => c[0] === P.city) ? CITIES : [[P.city, P.province || ''], ...CITIES];
@@ -87,7 +108,7 @@ export function editProfile(P, { gameDay = 0 } = {}) {
         <label class="field"><span>Tempat lahir</span><input class="input" name="birthPlace" maxlength="40" value="${esc(P.birthPlace || '')}"></label>
         <label class="field"><span>Kota domisili</span><select class="input" name="city">${cityOpts.map(([c, p]) => `<option value="${esc(c)}" data-prov="${esc(p)}" ${sel(c, P.city)}>${esc(c)}${p ? ' — ' + esc(p) : ''}</option>`).join('')}</select><small class="subtle">Berlaku untuk biaya transportasi tagihan berikutnya; tagihan yang sudah terbit tidak berubah.</small></label>
         <label class="field"><span>Nama wali</span><input class="input" name="guardian" maxlength="40" value="${esc(P.guardian || '')}"></label>
-        <label class="field span2"><span>Cita-cita</span><select class="input" name="aspiration">${aspOpts.map(a => `<option ${sel(a, P.aspiration || 'Belum ditentukan')}>${esc(a)}</option>`).join('')}</select></label>
+        <label class="field span2"><span>Cita-cita</span><select class="input" name="aspiration">${aspOpts.map(a => `<option ${sel(a, P.aspiration || 'Belum ditentukan')}>${esc(a)}</option>`).join('')}</select></label>${identityFields({ phone: P.phone || contact.phone, email: P.email || contact.email, religion: P.religion !== undefined ? P.religion : religion })}
       </div>
       <p class="subtle" style="margin:12px 0 0">Latar keluarga dan seed simulasi tidak bisa diubah karena memengaruhi dana wali dan reprodusibilitas. Nama di ijazah yang sudah terbit tetap sesuai catatan saat lulus.</p>
       <div class="msg error" data-err hidden style="margin-top:10px"></div></div>
@@ -99,6 +120,7 @@ export function editProfile(P, { gameDay = 0 } = {}) {
           ev.preventDefault(); err.hidden = true;
           const fd = Object.fromEntries(new FormData(f));
           if ((fd.name || '').trim().length < 2) { err.hidden = false; err.innerHTML = `${icon('alert')}<span>Nama karakter minimal 2 huruf.</span>`; return; }
+          const bad = idErr(fd); if (bad) { err.hidden = false; err.innerHTML = `${icon('alert')}<span>${esc(bad.msg)}</span>`; f[bad.field].focus(); return; }
           const opt = f.city.selectedOptions[0];
           const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Menyimpan…';
           const r = await patch('/api/profile', { ...fd, province: opt?.dataset.prov || '' });

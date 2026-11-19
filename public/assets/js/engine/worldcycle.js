@@ -26,6 +26,24 @@ export function weatherAt(seed, day, hour = 12) {
     effects: { speed: raining ? (heavy ? 0.82 : 0.92) : 1 } }; // dampak nyata: berjalan lebih lambat saat hujan (dipakai dunia 3D)
 }
 
+
+// ——— Dampak cuaca ke ekonomi & perjalanan (3D PRD §C4: "cuaca … memengaruhi aktivitas serta ekonomi") ———
+/** Faktor permintaan saat hujan per sektor bisnis (pejalan kaki berkurang). Sektor lain (mis. E-commerce, Logistik, B2B) tidak terpengaruh. */
+export const RAIN_DEMAND = Object.freeze({ 'F&B': { hujan: 0.9, 'hujan-lebat': 0.8 }, Ritel: { hujan: 0.92, 'hujan-lebat': 0.82 }, Jasa: { hujan: 0.95, 'hujan-lebat': 0.88 }, Otomotif: { hujan: 0.95, 'hujan-lebat': 0.9 }, Fashion: { hujan: 0.93, 'hujan-lebat': 0.85 } });
+const RAIN_WEIGHT = 0.35; // hujan turun ±3,5 jam dari ±10 jam buka → dampak sehari = 35% dari faktor penuh
+/** Faktor permintaan untuk satu hari (rencana cuaca planOf). 1 = tanpa dampak. */
+export const demandFactor = (sector, plan) => { const f = plan?.rainy ? RAIN_DEMAND[sector]?.[plan.kind] : null; return f == null ? 1 : 1 - (1 - f) * RAIN_WEIGHT; };
+/** Nilai harapan faktor permintaan dalam setahun (untuk simulasi kelayakan, supaya asumsinya sama dengan simulasi harian). */
+export const expectedDemandFactor = sector => { const t = RAIN_DEMAND[sector]; if (!t) return 1; let e = 0, n = 0; for (const k of Object.keys(SEASONS)) { const p = SEASONS[k].rainP; e += (1 - p) + p * 0.75 * (1 - (1 - t.hujan) * RAIN_WEIGHT) + p * 0.25 * (1 - (1 - t['hujan-lebat']) * RAIN_WEIGHT); n++; } return e / n; };
+/** Hujan lebat menunda kiriman pemasok satu hari (logistik). */
+export const supplyDelay = plan => plan?.kind === 'hujan-lebat' ? 1 : 0;
+/** Biaya kebutuhan karena kehujanan saat perjalanan harian (jalan/sepeda/menunggu bus); ojek & lainnya tertutup. null = tidak ada. */
+export const COMMUTE_RAIN = Object.freeze({ jalan: { energy: -2, hygiene: -5, mood: -3 }, sepeda: { energy: -3, hygiene: -6, mood: -3 }, bus: { hygiene: -2, mood: -1 } });
+export function commuteExposure(mode, wx) {
+  const b = wx?.rain ? COMMUTE_RAIN[mode] : null; if (!b) return null; const k = wx.heavy ? 1.5 : 1, out = {};
+  for (const [key, v] of Object.entries(b)) out[key] = Math.round(v * k * 10) / 10; return out;
+}
+
 // ——— Event dunia ———
 const O = (id, label, min, fx, note) => ({ id, label, min, fx, note });
 /** Templat event. when(day, plan, seed) = pemicu; grow = hari sampai berkembang (null = tidak); expire = hari sampai diabaikan. */

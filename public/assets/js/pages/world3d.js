@@ -7,7 +7,8 @@ import * as SH from '../engine/shop.js';
 import { NEEDS } from '../data/needs-rules.js';
 import { mountShell } from '../ui/shell.js';
 import { createWorld, webglOk, PRESETS } from '../world3d/world.js';
-import { BUILDINGS, BY_ID, T, W, D, isOpen } from '../world3d/city.js';
+import { REGIONS, REGION_IDS } from '../world3d/regions.js';
+import { BUILDINGS, BY_ID, T, W, D, isOpen, REGION } from '../world3d/city.js';
 import { SERVICES, hasService, npcPrep, npcContact } from '../world3d/services.js';
 import { createBubbles } from '../world3d/bubbles.js';
 import { buildingObject, npcObject } from '../world3d/objects3d.js';
@@ -37,29 +38,44 @@ if (!webglOk()) {
   const $ = s => root.querySelector(s), cv = $('#cv'), lblHost = $('#lbls');
   let nearest = null, openB = null;
   let lastRain = -1, wx = E.weatherNow(); // cuaca saat ini (C4): kecepatan jalan, suara hujan, efek hujan, label HUD
-  const world = createWorld(cv, { quality: qs.get('q') || (matchMedia('(max-width:700px)').matches ? 'medium' : 'high'), hourFn: hourNow, startPos: E.worldState().pos, speedFn: () => E.NE.ST.speedFactor(E.S.life) * wx.effects.speed, onNoRoute: () => toast('Tidak ada jalan ke sana. Coba ketuk tempat lain.'), onNpc: n => showNpc(n),
+  E.settleTravel(); // perjalanan yang sudah selesai (mis. selama di 2D) → tiba dulu sebelum dunia dibangun
+  const world = createWorld(cv, { region: E.regionNow(), homeRegion: E.homeRegion(), quality: qs.get('q') || (matchMedia('(max-width:700px)').matches ? 'medium' : 'high'), hourFn: hourNow, startPos: E.worldState().pos, speedFn: () => E.NE.ST.speedFactor(E.S.life) * wx.effects.speed, onNoRoute: () => toast('Tidak ada jalan ke sana. Coba ketuk tempat lain.'), onNpc: n => showNpc(n),
     onBuilding: (b, arrived) => { if (arrived) showBuilding(b); else toast(`Menuju ${b.name}…`); }, onFrame: f => frameHud(f) });
   const nav = (k) => { root.querySelectorAll('.k-nav button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.n === k))); };
   let toastT = 0; const rt = $('#route'); function toast(t) { rt.textContent = t; rt.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => rt.hidden = true, 1800); }
 
   // ——— label bangunan ———
-  const lbl = new Map(); for (const b of BUILDINGS) { if (b.noLabel) continue; const el = document.createElement('div'); el.className = 'k-lbl' + (b.soon ? ' soon' : ''); el.style.setProperty('--c', CAT_COLOR[b.cat] || '#888'); el.innerHTML = `${ic(CAT_ICON[b.id] || 'info')}<span>${esc(b.name)}</span>`; lblHost.appendChild(el); lbl.set(b.id, el); }
+  const lbl = new Map(); function buildLabels() { lbl.forEach(el => el.remove()); lbl.clear(); for (const b of BUILDINGS) { if (b.noLabel) continue; const el = document.createElement('div'); el.className = 'k-lbl' + (b.soon ? ' soon' : ''); el.style.setProperty('--c', CAT_COLOR[b.cat] || '#888'); el.innerHTML = `${ic(CAT_ICON[b.id] || 'info')}<span>${esc(b.name)}</span>`; lblHost.appendChild(el); lbl.set(b.id, el); } } buildLabels();
   const me = document.createElement('div'); me.className = 'k-lbl me'; me.textContent = 'Kamu'; lblHost.appendChild(me);
   const place = (el, x, y, z, ox = 0, oy = 0) => { const p = world.project(x, y, z); el.style.display = p.visible && p.y > 70 && p.y < innerHeight - 70 ? '' : 'none'; el.style.transform = `translate(${Math.round(p.x + ox)}px, ${Math.round(p.y + oy)}px) translate(-50%, -100%)`; };
 
   // ——— peta mini ———
-  const mm = $('#mm'), mx = mm.getContext('2d'), sx = mm.width / W, sz = mm.height / D;
-  const base = document.createElement('canvas'); base.width = mm.width; base.height = mm.height; (() => { const c = base.getContext('2d'); c.fillStyle = '#8cc063'; c.fillRect(0, 0, base.width, base.height); c.fillStyle = '#555b63'; for (let i = 0; i <= T.nx; i++) c.fillRect((i * T.pitch) * sx, 0, T.road * sx, base.height); for (let j = 0; j <= T.nz; j++) c.fillRect(0, (j * T.pitch) * sz, base.width, T.road * sz);
-    for (const b of BUILDINGS) { if (b.kind === 'field') continue; c.fillStyle = CAT_COLOR[b.cat] || '#888'; c.fillRect((b.x0 - T.ox) * sx, (b.z0 - T.oz) * sz, b.w * sx, b.d * sz); } })();
+  const mm = $('#mm'), mx = mm.getContext('2d'); let sx = 1, sz = 1;
+  const base = document.createElement('canvas'); base.width = mm.width; base.height = mm.height;
+  function buildBase() { sx = mm.width / W; sz = mm.height / D; const th = REGION.theme, hex = n => '#' + n.toString(16).padStart(6, '0'), c = base.getContext('2d'); c.fillStyle = hex(th.ground); c.fillRect(0, 0, base.width, base.height); c.fillStyle = hex(th.roadCol); for (let i = 0; i <= T.nx; i++) c.fillRect((i * T.pitch) * sx, 0, T.road * sx, base.height); for (let j = 0; j <= T.nz; j++) c.fillRect(0, (j * T.pitch) * sz, base.width, T.road * sz);
+    for (const b of BUILDINGS) { if (b.kind === 'field') { if (b.look === 'sawah') { c.fillStyle = '#9ccf4a'; c.fillRect((b.bx - T.ox) * sx, (b.bz - T.oz) * sz, 9 * sx, 9 * sz); } continue; } c.fillStyle = b.deco ? '#b9bec6' : (CAT_COLOR[b.cat] || '#888'); c.fillRect((b.x0 - T.ox) * sx, (b.z0 - T.oz) * sz, b.w * sx, b.d * sz); } }
+  buildBase();
   const drawMini = () => { mx.drawImage(base, 0, 0); const p = world.player.position; mx.fillStyle = '#2563eb'; mx.strokeStyle = '#fff'; mx.lineWidth = 3; mx.beginPath(); mx.arc((p.x - T.ox) * sx, (p.z - T.oz) * sz, 7, 0, 7); mx.fill(); mx.stroke();
     const t = world.target, hh = 16 / world.zoom, ww = hh * world.aspect; mx.strokeStyle = 'rgba(255,255,255,.9)'; mx.lineWidth = 2; mx.strokeRect((t.x - ww * 0.75 - T.ox) * sx, (t.z - hh * 1.1 - T.oz) * sz, ww * 1.5 * sx, hh * 2.2 * sz); };
   $('#mini').addEventListener('click', e => { const r = mm.getBoundingClientRect(); world.walkTo(T.ox + (e.clientX - r.left) / r.width * W, T.oz + (e.clientY - r.top) / r.height * D); });
 
   // ——— HUD ———
   let frames = 0, lastNear = '';
+  // perjalanan antarwilayah: adegan 3D bus; kemajuan = jam game (Core). Tiba → peta wilayah tujuan dibangun ulang, karakter di terminal.
+  function arrive(rid) {
+    closeSheets(); bub.close(); world.enterRegion(rid, { home: E.homeRegion(), at: 'terminal' }); buildLabels(); buildBase(); root.classList.remove('k-trip'); lastNear = ''; nearest = null;
+    world.setWeather(wx); toast(`Tiba di ${E.regionInfo(rid).wilayah} — ${E.regionInfo(rid).name}`); statusHud();
+  }
+  function syncTravel() {
+    const ts = E.travelState();
+    if (ts && !world.trip.on) { closeSheets(); bub.close(); world.startTrip(ts.from, ts.to, ts.pct); root.classList.add('k-trip'); }
+    if (ts) { world.setTripProgress(ts.pct); if (ts.done) { const to = E.settleTravel(); if (to) arrive(to); return false; }
+      rt.textContent = `Perjalanan ke ${E.regionInfo(ts.to).wilayah} — ${Math.round(ts.pct * 100)}% · sisa ${Math.ceil(ts.leftSec / 60)} menit`; rt.hidden = false; clearTimeout(toastT); return true; }
+    if (world.trip.on) arrive(E.regionNow()); return false;
+  }
   function frameHud(f) {
-    frames++; const pp = world.player.position;
-    if (frames % 45 === 0 && E.featureOn('world.position')) E.setWorldPos(pp.x, pp.z, 'kampung'); // posisi tersimpan di save (V3 §4); throttle ±3 dtk
+    frames++; if (syncTravel()) { if (frames % 10 === 0) statusHud(); return; } const pp = world.player.position;
+    if (frames % 45 === 0 && E.featureOn('world.position')) E.setWorldPos(pp.x, pp.z, REGION.id); // posisi tersimpan di save (V3 §4); throttle ±3 dtk
     for (const [id, el] of lbl) { const b = BY_ID[id]; place(el, b.cx, b.h + 0.6, b.cz); } place(me, pp.x, 1.6, pp.z);
     $('#cmpl').setAttribute('transform', `rotate(${(f.yaw * 180 / Math.PI - 45).toFixed(1)} 26 26)`);
     let nb = null, nd = 1e9; for (const b of BUILDINGS) if (b.door) { const d = Math.hypot(b.door.x - pp.x, b.door.z - pp.z); if (d < nd) { nd = d; nb = b; } }
@@ -71,8 +87,8 @@ if (!webglOk()) {
   let notifN = 0;
   function statusHud() {
     const h = hourNow(), age = Math.floor(E.ageYears?.() ?? 0), job = E.S.career?.job, jt = job ? (E.jobById?.(job.jobId || job.id)?.title || job.title || 'Bekerja') : 'Belum bekerja';
-    $('#p-name').textContent = E.S.player.name; $('#p-sub').textContent = `${ageLabel(age)} · ${age} th · ${E.P?.city || ''}`; $('#p-job').textContent = (nearest ? 'Di ' + nearest.name : 'Di jalan kampung') + ' · ' + jt;
-    $('#v-money').textContent = rp(E.S.player.balance); $('#v-time').textContent = CAL.fmtHM(E.secOfDay()); wx = E.weatherNow(); if (wx.intensity !== lastRain) { lastRain = wx.intensity; world.audio.setRain?.(wx.intensity); } root.classList.toggle('k-rainy', wx.rain); $('#v-part').textContent = partOf(h) + ' · ' + wx.label + (E.S.settings.paused ? ' · jeda' : ''); $('#i-time').innerHTML = (h < 6 || h >= 18) ? IC.moon : IC.sun;
+    $('#p-name').textContent = E.S.player.name; $('#p-sub').textContent = `${ageLabel(age)} · ${age} th · ${REGION.wilayah}`; $('#p-job').textContent = (nearest ? 'Di ' + nearest.name : 'Di jalan ' + REGION.name) + ' · ' + jt;
+    $('#v-money').textContent = rp(E.S.player.balance); $('#v-time').textContent = CAL.fmtHM(E.secOfDay()); wx = E.weatherNow(); if (wx.intensity !== lastRain) { lastRain = wx.intensity; world.audio.setRain?.(wx.intensity); world.setWeather(wx); } root.classList.toggle('k-rainy', wx.rain); $('#v-part').textContent = partOf(h) + ' · ' + wx.label + (E.S.settings.paused ? ' · jeda' : ''); $('#i-time').innerHTML = (h < 6 || h >= 18) ? IC.moon : IC.sun;
     const b = $('#bell-n'); b.hidden = !notifN; b.textContent = notifN > 9 ? '9+' : notifN;
   }
   const refreshNotifs = async () => { try { const r = await SH.notifs(); if (r?.ok) notifN = r.unread || 0; } catch { /* offline: abaikan */ } }; refreshNotifs(); setInterval(refreshNotifs, 30000);
@@ -123,7 +139,7 @@ if (!webglOk()) {
   const needBars = () => NEEDS.map(n => { const v = Math.round(NE.value(n.key)), lv = NE.level(n.key), pct = Math.max(0, Math.min(100, v)); return `<div class="k-need"><span>${esc(n.label)}</span><div class="k-bar"><i class="${lv === 'critical' ? 'crit' : lv === 'low' ? 'low' : ''}" style="width:${pct}%"></i></div><b>${v}</b></div>`; }).join('');
   function panel(k) {
     nav(k);
-    if (k === 'peta') { const list = BUILDINGS.filter(b => b.door).map(b => ({ b, d: dist(b) })).sort((a, c) => a.d - c.d); sheet(root, `<div class="k-sh">${ic('pin')}<div><h3>Peta kampung</h3><p>Ketuk untuk berjalan ke sana</p></div></div><div class="k-list">${list.map(({ b, d }) => `<button class="k-li" data-go="${b.id}">${ic(CAT_ICON[b.id] || 'info')}<span><b>${esc(b.name)}</b><small>${d} m${b.soon ? ' · belum aktif' : b.hours && !isOpen(b, hourNow()) ? ' · tutup' : ''}</small></span></button>`).join('')}</div>`, { onClose: () => nav('') }).addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) { closeSheet(root); world.goBuilding(g.dataset.go); } }); }
+    if (k === 'peta') { const list = BUILDINGS.filter(b => b.door).map(b => ({ b, d: dist(b) })).sort((a, c) => a.d - c.d); const here = E.regionNow(), home = E.homeRegion(), wil = E.regions().map(r => { const tr = r.id === here ? null : E.tripFor(here, r.id); return `<div class="k-li" data-reg="${r.id}" style="cursor:default">${ic(r.icon || 'pin')}<span><b>${esc(r.wilayah)} — ${esc(r.name)}</b><small>${r.id === here ? 'Kamu di sini' : tr ? `${tr.min} menit naik bus dari terminal` : ''}${r.id === home ? ' · Rumahmu' : ''}</small><small>${esc(r.blurb)}</small></span></div>`; }).join(''); sheet(root, `<div class="k-sh">${ic('pin')}<div><h3>Peta ${esc(REGION.name)}</h3><p>Wilayah ${esc(REGION.wilayah)} · ketuk untuk berjalan ke sana</p></div></div><div class="k-sec">Tiga wilayah</div><div class="k-list">${wil}<button class="k-li" data-go="terminal">${ic('bus')}<span><b>Ke terminal untuk pindah wilayah</b><small>Beli tiket bus ke wilayah lain</small></span></button></div><div class="k-sec">Di ${esc(REGION.wilayah)}</div><div class="k-list">${list.map(({ b, d }) => `<button class="k-li" data-go="${b.id}">${ic(CAT_ICON[b.id] || 'info')}<span><b>${esc(b.name)}</b><small>${d} m${b.soon ? ' · belum aktif' : b.hours && !isOpen(b, hourNow()) ? ' · tutup' : ''}</small></span></button>`).join('')}</div>`, { onClose: () => nav('') }).addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) { closeSheet(root); world.goBuilding(g.dataset.go); } }); }
     else if (k === 'ponsel') sheet(root, `<div class="k-sh">${ic('phone')}<div><h3>Ponsel</h3><p>Aplikasi memakai sistem yang sama dengan 2D</p></div></div><div class="k-grid">${apps.map(([l, h, i]) => `<a class="k-app" href="${h}">${ic(i)}<span>${l}</span></a>`).join('')}</div>`, { onClose: () => nav('') });
     else if (k === 'bisnis') sheet(root, `<div class="k-sh">${ic('briefcase')}<div><h3>Bisnis & Karier</h3><p>Saldo ${rp(E.S.player.balance)}</p></div></div><div class="k-list">${[['Business', 'business.html', 'business', 'Kelola usaha dan produksi'], ['Seller Center', 'seller.html', 'store', 'Toko dan pesanan marketplace'], ['Creator Studio', 'studio.html', 'studio', 'Konten dan karya'], ['Karier', 'career.html#active', 'task', 'Pekerjaan, payroll, magang'], ['Asset Market', 'market.html', 'chart', 'Trading aset'], ['Keuangan', 'finance.html#ringkasan', 'coin', 'Rekening, kartu, transfer'], ['Investasi', 'investments.html#portfolio', 'pie', 'Portofolio, emas, tanah']].map(([l, h, i, n]) => `<a class="k-li" href="${h}">${ic(i)}<span><b>${l}</b><small>${n}</small></span></a>`).join('')}</div>`, { onClose: () => nav('') });
     else if (k === 'sosial') openService({ id: 'social' });
@@ -143,7 +159,7 @@ if (!webglOk()) {
       <div class="k-sec">Tampilan</div><div class="k-set">${segOf('dist', 'Jarak render NPC/kendaraan', [[14, 'Dekat'], [24, 'Sedang'], [0, 'Jauh']], p.dist)}${sw('shadows', 'Bayangan karakter', p.shadows)}${segOf('ui', 'Ukuran UI', [[0.9, 'Kecil'], [1, 'Normal'], [1.15, 'Besar']], p.ui)}${sw('power', 'Mode hemat baterai (30 fps, resolusi 1×)', p.power)}</div>`; }
   const STATUS = { baru: 'Baru', berkembang: 'Memburuk', selesai: 'Selesai', diabaikan: 'Diabaikan' };
   function worldHtml() {
-    const w = E.weatherNow(), evs = E.worldEvents(), old = E.worldEventHistory().slice(0, 4), bn = id => BY_ID[id]?.name || id;
+    const w = E.weatherNow(), evs = E.regionNow() === E.homeRegion() ? E.worldEvents() : [], old = E.worldEventHistory().slice(0, 4), bn = id => BY_ID[id]?.name || id;
     const head = `<div class="k-li k-row3"><span><b>${esc(w.label)}</b><small>${esc(w.seasonLabel)} · prakiraan hari ini: ${esc(w.forecastLabel)}${w.window ? ` (${w.window[0]}:00–${w.window[1]}:00)` : ''}${w.rain ? ' · jalan lebih lambat' : ''}</small></span></div>`;
     const rows = evs.length ? evs.map(e => `<div class="k-li k-row3"><span><b>${esc(e.title)}</b><small>${esc(STATUS[e.status])} · di ${esc(bn(e.loc))} · sejak hari ke-${e.day}</small></span><button class="k-btn" data-evgo="${esc(e.loc)}">Menuju</button></div>`).join('') : '<p class="k-note">Tidak ada peristiwa aktif.</p>';
     return head + rows + (old.length ? `<p class="k-note">Terakhir: ${old.map(e => esc(e.title + ' — ' + STATUS[e.status])).join(' · ')}</p>` : '');
@@ -170,5 +186,5 @@ if (!webglOk()) {
 
   world.start(hourNow); statusHud();
   document.addEventListener('visibilitychange', () => document.hidden ? world.stop() : world.start(hourNow));
-  if (LOCAL) window.__bizsimQA = { E, NE, world, openBuilding, panel, openService, showBuilding, showNpc, bub };
+  if (LOCAL) window.__bizsimQA = { E, NE, world, arrive, goRegion: rid => { E.worldState().region = rid; arrive(rid); }, useRegionOf: id => { if (BY_ID[id]) return REGION.id; const rid = REGION_IDS.find(r => REGIONS[r].buildings.some(b => b.id === id)); if (rid) { E.worldState().region = rid; arrive(rid); } return REGION.id; }, buildLabels, buildBase, openBuilding, panel, openService, showBuilding, showNpc, bub };
 }

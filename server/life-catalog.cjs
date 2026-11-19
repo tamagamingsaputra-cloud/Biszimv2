@@ -47,6 +47,7 @@ const MERCHANTS = [
   { id: 'pasarku', name: 'Pasarku (marketplace)', cat: 'belanja', hours: [0, 24], days: null, methods: ['wallet:belanjapay', 'transfer', 'credit', 'cod'], note: 'Belanja online, dikirim 2–4 hari.' },
   { id: 'jalanyuk', name: 'JalanYuk Ride', cat: 'transport', hours: [5, 24], days: null, methods: ['wallet:gojalan', 'cash'] },
   { id: 'buskota', name: 'Bus Kota', cat: 'transport', hours: [5, 21], days: null, methods: ['cash', 'qris'] },
+  { id: 'busantar', name: 'Bus Antarwilayah', cat: 'transport', hours: [5, 22], days: null, methods: ['cash', 'qris'], note: 'Tiket perjalanan antarwilayah (Pedesaan, Perkotaan, Metropolitan) dari terminal.' },
 ];
 
 // Efek kebutuhan (poin 0–100) dan durasi (menit game). Nilai efek dipakai engine kebutuhan klien.
@@ -86,6 +87,10 @@ const ITEMS = [
   // transport (tarif satu arah)
   { id: 'ride-ojek', merchant: 'jalanyuk', name: 'Ojek online (satu arah)', price: 12_000, min: 15, fx: {} },
   { id: 'ride-bus', merchant: 'buskota', name: 'Bus kota (satu arah)', price: 4_000, min: 35, fx: {} },
+  // Tiket antarwilayah (3D PRD V3 §6): perjalanan ditampilkan sebagai gameplay 3D; durasi = menit game; efek kebutuhan diterapkan saat tiba.
+  { id: 'trip-pedesaan-perkotaan', merchant: 'busantar', name: 'Bus Pedesaan ↔ Perkotaan', price: 18_000, min: 90, fx: { energy: -3, stress: 1 } },
+  { id: 'trip-perkotaan-metropolitan', merchant: 'busantar', name: 'Bus Perkotaan ↔ Metropolitan', price: 15_000, min: 60, fx: { energy: -2, stress: 1 } },
+  { id: 'trip-pedesaan-metropolitan', merchant: 'busantar', name: 'Bus Pedesaan ↔ Metropolitan', price: 30_000, min: 150, fx: { energy: -5, stress: 2 } },
 ];
 
 const DELIVERY = { serviceFee: 2_000, deliveryFee: 9_000, cancelBeforePrepPct: 1 };

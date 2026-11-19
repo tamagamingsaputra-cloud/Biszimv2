@@ -23,7 +23,19 @@ export const IC = {
   fuel: S(R(6, 4, 14, 24, '#F59E0B', 2) + R(9, 7, 8, 7, '#FEF3C7', 1) + P('M20 10h4l3 4v11', 'none', 'stroke="#374151" stroke-width="2.5"')), bus: S(R(3, 6, 26, 18, '#38BDF8', 4) + R(6, 9, 20, 7, '#E0F2FE', 2) + Ci(9, 26, 3, '#374151') + Ci(23, 26, 3, '#374151')), tree: S(R(14, 18, 4, 11, '#7A4F32', 1) + Ci(16, 12, 10, '#4F9A4A') + Ci(21, 9, 5, '#68B35A')),
   speedPause: S(Ci(16, 16, 14, '#475569') + R(10, 9, 4, 14, '#fff', 1) + R(18, 9, 4, 14, '#fff', 1)), speedPlay: S(Ci(16, 16, 14, '#16A34A') + P('M12 9l12 7-12 7z', '#fff')), grid2d: S(R(3, 3, 11, 11, '#60A5FA', 3) + R(18, 3, 11, 11, '#34D399', 3) + R(3, 18, 11, 11, '#FBBF24', 3) + R(18, 18, 11, 11, '#F87171', 3)),
   close: S(Ci(16, 16, 14, '#94A3B8') + P('M10 10l12 12M22 10 10 22', 'none', 'stroke="#fff" stroke-width="3" stroke-linecap="round"')), pin: S(P('M16 30C8 20 5 15 5 11a11 11 0 0 1 22 0c0 4-3 9-11 19z', '#EF4444') + Ci(16, 11, 4.5, '#fff')), info: S(Ci(16, 16, 14, '#38BDF8') + R(14.5, 14, 3, 10, '#fff', 1.5) + Ci(16, 9.5, 2, '#fff')),
+  cup: S(P('M6 8h18l-2 19a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2z', '#F8FAFC', 'stroke="#94A3B8" stroke-width="1.5"') + P('M7 13h16l-1.2 14H8.2z', '#F59E0B') + R(12, 2, 3, 9, '#EF4444', 1.5).replace('<rect', '<rect transform="rotate(14 13 6)"')),
+  bowl: S(P('M2 15h28a14 12 0 0 1-28 0z', '#E5484D') + R(4, 12, 24, 4, '#FCD34D', 2) + R(9, 3, 2.4, 11, '#92400E', 1.2).replace('<rect', '<rect transform="rotate(-12 10 8)"') + R(19, 3, 2.4, 11, '#92400E', 1.2).replace('<rect', '<rect transform="rotate(12 20 8)"')),
+  bread: S(P('M4 14a8 8 0 0 1 8-8h8a8 8 0 0 1 8 8v12H4z', '#D9A066') + P('M10 12v6M16 12v6M22 12v6', 'none', 'stroke="#B7791F" stroke-width="2.4" stroke-linecap="round"')),
+  pill: S(P('M5 21 9 17l6 6-4 4a4.2 4.2 0 0 1-6-6z', '#EF4444') + P('M9 17 21 5a4.2 4.2 0 0 1 6 6L15 23z', '#F8FAFC', 'stroke="#94A3B8" stroke-width="1.2"')),
+  soap: S(R(4, 12, 24, 15, '#67E8F9', 5) + Ci(10, 8, 3.2, '#BAE6FD') + Ci(17, 5, 2.2, '#E0F2FE') + Ci(22, 9, 2.6, '#BAE6FD') + R(8, 17, 16, 3, '#fff', 1.5)),
+  water: S(R(11, 2, 10, 5, '#38BDF8', 2) + P('M9 8h14l1 20a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2z', '#BAE6FD', 'stroke="#38BDF8" stroke-width="1.5"') + R(9.5, 16, 13, 10, '#38BDF8', 1)),
 };
+/** Ikon per jenis item (nama/id katalog) — supaya gelembung belanja tidak seragam. */
+export function itemIcon(it, fb = 'box') {
+  const k = ((it?.id || '') + ' ' + (it?.name || '')).toLowerCase();
+  if (/\b(air|botol)\b/.test(k) && !/tas/.test(k)) return 'water'; if (/\bes\b|\bteh\b|kopi|\bjus\b|minum|susu/.test(k)) return 'cup'; if (/\b(mie|nasi|rames|padang|sate|bakso|soto)\b|ayam/.test(k)) return 'bowl';
+  if (/roti|sandwich|kue|biskuit/.test(k)) return 'bread'; if (/vitamin|dokter|obat|apotek|antib|salep/.test(k)) return 'pill'; if (/sabun|toiletr|sampo|odol/.test(k)) return 'soap'; if (/sepeda|ojek|bus|tiket/.test(k)) return 'bus'; return fb;
+}
 export const ic = (n, cls = '') => `<span class="k-ic ${cls}">${IC[n] || IC.info}</span>`;
 export const CAT_COLOR = { rumah: '#C2543A', edu: '#D9534F', sehat: '#E5484D', umum: '#16A34A', transport: '#64748B', makan: '#E8833A', uang: '#2563EB', belanja: '#16A34A', karier: '#0E7490', invest: '#7C3AED', bisnis: '#DB2777' };
 export const CAT_ICON = { home: 'home', school: 'school', clinic: 'hospital', park: 'tree', spbu: 'fuel', warung: 'food', balai: 'calendar', bank: 'bank', minimarket: 'cart', terminal: 'bus', office: 'briefcase', bursa: 'chart', hub: 'truck', umkm: 'store', goldshop: 'gold', dealer: 'truck', police: 'lock', fire: 'sun' };
