@@ -14,6 +14,7 @@ import { esc, ic } from './ui3d.js';
 import * as PF from '../engine/npcprofile.js';
 import { GOLD } from '../data/investment-catalog.js';
 import { BY_ID, isOpen as bOpen } from './city.js';
+import { addrFieldsHtml, defaultAddrText, joinAddr, streetsOf } from '../ui/gameaddr.js';
 
 const NE = E.NE;
 const rp = n => 'Rp ' + Math.round(n || 0).toLocaleString('id-ID');
@@ -77,6 +78,29 @@ export { fxText };
 const needsHtml = keys => keys.map(k => { const d = NE.needDef(k); if (!d) return ''; const v = Math.round(NE.value(k)), lv = NE.level(k); return `<div class="k-need"><span>${esc(d.label)}</span><div class="k-bar"><i class="${lv}" style="width:${Math.max(0, Math.min(100, v))}%"></i></div><b>${v}</b></div>`; }).join('');
 const invHtml = filter => { const inv = Object.entries(E.S.life.inventory).filter(([, v]) => !filter || filter(v)); return inv.length ? inv.map(([key, v]) => row(v.name, `Jumlah ${v.uses ?? v.qty}`, v.kind === 'konsumsi' ? btn(`data-eat="${esc(key)}"`, 'Pakai', why(v.min || 5)) : '')).join('') : `<p class="k-note">Inventori kosong untuk kategori ini.</p>`; };
 
+// ——— Hunian & interior (Poin 10): memakai Core yang sama dengan halaman housing.html ———
+const HSC = E.HS;
+function housingHtml() {
+  const h = E.housing(), u = E.housingLive(), d = E.dayNow(); if (!u) return `<div class="k-sec">Hunian</div><p class="k-note">Kamu tinggal di rumah keluarga (gratis; tanpa renovasi/interior). Sewa atau beli hunian di Bursa & Properti.</p>`;
+  const t = HSC.TYPES[u.typeId], rooms = Object.entries(HSC.ROOMS).map(([k, r]) => { const l = u.reno[k] || 0, nx = HSC.RENO[l]; const cost = nx ? Math.round(Math.max(u.paid, t.price * 0.5) * nx.cost / 10000) * 10000 : 0;
+    return row(`${r.label}: ${l ? HSC.RENO[l - 1].label : 'Standar'}`, nx ? `Renovasi → ${nx.label} · +${Math.round(nx.bonus * 100)}% efek · ${rp(cost)}` : 'Tingkat tertinggi', u.tenure === 'milik' && nx ? btn(`data-hreno="${u.id}:${k}"`, 'Renovasi', why(240)) : ''); }).join('');
+  const furn = Object.values(HSC.FURN).map(f => row(f.name, `${HSC.ROOMS[f.room].label} · +${Math.round(f.bonus * 100)}% · ${rp(f.price)}`, u.furn.includes(f.id) ? '<span class="k-chip">Terpasang</span>' : btn(`data-hfurn="${u.id}:${f.id}"`, 'Pasang', why(60)))).join('');
+  return `<div class="k-sec">Hunian: ${esc(t.name)} (${u.tenure === 'milik' ? 'milik' : 'sewa'})</div><p class="k-note">Kondisi ${Math.round(u.cond)}% · ${u.tenure === 'milik' ? 'nilai ' + rp(HSC.valueOf(u, d)) : 'sewa ' + rp(u.rent) + '/bln'}. Interior & renovasi menambah efek aksi rumah (maks +${Math.round(HSC.BONUS_CAP * 100)}%).</p>
+    ${row('Perawatan rutin', `kondisi +40 · ${rp(HSC.maintainCost(u))}`, btn(`data-hmaint="${u.id}"`, 'Rawat', why(90)))}<div class="k-sec">Renovasi</div>${rooms}<div class="k-sec">Interior & perabot</div>${furn}`;
+}
+function propertiHtml() {
+  const h = E.housing(), d = E.dayNow(), here = E.regionNow(), has = HSC.unitIn(h, here), seed = E.S.seed;
+  const own = h.units.filter(u => u.region === here).map(u => row(`${HSC.TYPES[u.typeId].name} (${u.tenure})`, `kondisi ${Math.round(u.cond)}% · ${u.tenure === 'milik' ? 'nilai ' + rp(HSC.valueOf(u, d)) : 'sewa ' + rp(u.rent) + '/bln'}`, `${h.live === u.id ? '<span class="k-chip">Ditinggali</span>' : btn(`data-hmove="${u.id}"`, 'Pindah ke sini', why(120))}${u.tenure === 'milik' ? btn(`data-hsell="${u.id}"`, 'Jual', h.live === u.id ? 'Pindah dulu.' : why(120)) : btn(`data-hend="${u.id}"`, 'Akhiri sewa', h.live === u.id ? 'Pindah dulu.' : why(60))}`)).join('');
+  const mk = HSC.typesIn(here).map(t => { const q = E.housingQuote(t.id); return row(t.name, `${t.m2} m² · beli ${rp(q.price)} (+pajak ${rp(q.tax + q.notary)}) · sewa ${rp(HSC.rentOf(seed, t.id, d))}/bln`, `${btn(`data-hbuy="${t.id}"`, 'Beli', has ? 'Sudah punya hunian di wilayah ini.' : why(120))}${btn(`data-hrent="${t.id}"`, 'Sewa', has ? 'Sudah punya hunian di wilayah ini.' : why(90))}`); }).join('');
+  const land = E.landSites().filter(x => x.region === here).map(x => { const bl = HSC.typesIn(x.region).filter(t => t.build); return row(x.name, `${x.area} m²${x.build ? ` · ${HSC.TYPES[x.build.typeId].name} dibangun ${Math.round(HSC.buildProgress(x.build, d) * 100)}%` : x.unit ? ' · sudah ada rumah' : ''}`, x.locked ? '' : bl.map(t => btn(`data-hbuild="${x.iid}:${t.id}"`, `Bangun ${t.name.split(' ')[0]} ${t.name.split(' ')[1] || ''}`.trim(), why(90))).join('')); }).join('');
+  return `<div class="k-sec">Properti & hunian di wilayah ini</div>${own || '<p class="k-note">Belum punya hunian di sini.</p>'}<div class="k-sec">Sewa / beli</div>${mk}${land ? `<div class="k-sec">Bangun di tanah milikmu</div>${land}` : ''}`;
+}
+function housingClick(t, ctx) {
+  if (!t) return; const D = t.dataset, sp = v => v.split(':');
+  if (D.hmaint) return ctx.res(E.housingMaintain(D.hmaint)); if (D.hreno) { const [i, r] = sp(D.hreno); return ctx.res(E.housingRenovate(i, r)); } if (D.hfurn) { const [i, f] = sp(D.hfurn); return ctx.res(E.housingFurnish(i, f)); }
+  if (D.hbuy) return ctx.res(E.housingBuy(D.hbuy)); if (D.hrent) return ctx.res(E.housingRent(D.hrent)); if (D.hsell) return ctx.res(E.housingSell(D.hsell)); if (D.hend) return ctx.res(E.housingEndRent(D.hend));
+  if (D.hmove) return ctx.res(E.housingMove(D.hmove)); if (D.hbuild) { const [i, ty] = sp(D.hbuild); return ctx.res(E.housingBuild(i, ty)); }
+}
 export const SERVICES = {
   home: {
     title: 'Rumah Kamu', icon: 'home',
@@ -89,6 +113,7 @@ export const SERVICES = {
         const reason = why(a.min) || (a.uses && NE.invCount(a.uses) <= 0 ? 'Sabun & sampo habis.' : null);
         return row(a.label, `${a.min} menit · ${fxText(a.fx) || 'pemulihan seperti tidur'}`, btn(`data-home="${a.id}"`, 'Mulai', reason));
       }).join('')}
+      ${housingHtml()}
       <div class="k-sec">Inventaris rumah</div>${invHtml()}`;
     },
     bind: (el, ctx) => el.addEventListener('click', async e => {
@@ -96,6 +121,7 @@ export const SERVICES = {
       if (t.dataset.home) ctx.res(NE.homeAction(t.dataset.home));
       else if (t.dataset.eat) ctx.res(NE.consume(t.dataset.eat));
       else if (t.hasAttribute('data-homemeal')) { await homeMeal(ctx); ctx.refresh(); }
+      else housingClick(t, ctx);
     }),
   },
   warung: {
@@ -147,7 +173,7 @@ const ST2 = { q: {} };
 function bursaHtml() {
   const rows = E.MARKET_ASSETS.map(a => { const pos = E.S.trading.positions[a.symbol], held = pos?.units || 0, q = E.tradeQuote(a.symbol, 'buy', a.minQty), qty = ST2.q[a.symbol] ?? a.minQty;
     return `<div class="k-li k-row3"><span><b>${esc(a.symbol)} · ${esc(a.name)}</b><small>Harga Rp ${E.fmt(q.price)} per ${a.class === 'saham' ? 'lembar' : esc(a.unit)} · dimiliki ${esc(E.fmtQty(a, held))}</small></span><span class="k-rt"><input class="k-qty" type="number" inputmode="decimal" data-qty="${esc(a.symbol)}" min="${a.minQty}" step="${a.step}" value="${qty}" aria-label="Jumlah ${esc(a.symbol)} (${esc(a.unit)})"><span><button class="k-btn pri" data-trade="buy:${esc(a.symbol)}">Beli</button> <button class="k-btn" data-trade="sell:${esc(a.symbol)}">Jual</button></span></span></div>`; });
-  return `<p class="k-note">Saldo tunai <b>${rp(E.S.player.balance)}</b> · nilai trading ${rp(E.tradingValue())}. Harga simulasi.</p>` + rows.join('');
+  return `<p class="k-note">Saldo tunai <b>${rp(E.S.player.balance)}</b> · nilai trading ${rp(E.tradingValue())}. Harga simulasi.</p>` + rows.join('') + propertiHtml();
 }
 Object.assign(SERVICES, {
   office: {
@@ -175,7 +201,7 @@ Object.assign(SERVICES, {
     title: 'Bursa & Properti', icon: 'chart', html: bursaHtml,
     bind: (el, ctx) => {
       el.addEventListener('input', e => { const q = e.target.closest('[data-qty]'); if (q) ST2.q[q.dataset.qty] = parseFloat(q.value); });
-      el.addEventListener('click', e => { const t = e.target.closest('[data-trade]'); if (!t) return; const [side, sym] = t.dataset.trade.split(':'); const qty = ST2.q[sym] ?? E.assetBySym(sym).minQty; ctx.res(E.trade(sym, side, qty)); });
+      el.addEventListener('click', e => { housingClick(e.target.closest('button'), ctx); const t = e.target.closest('[data-trade]'); if (!t) return; const [side, sym] = t.dataset.trade.split(':'); const qty = ST2.q[sym] ?? E.assetBySym(sym).minQty; ctx.res(E.trade(sym, side, qty)); });
     },
   },
 });
@@ -247,10 +273,28 @@ function balaiHtml() {
   return `<p class="k-note"><b>${esc(CAL.fmtDay(d, 'long'))}</b> · ${CAL.fmtHM(sec)}${E.S.settings.paused ? ' · waktu dijeda' : ''}</p>
   <div class="k-rt" style="justify-items:start;margin-bottom:6px"><button class="k-btn" data-pause>${E.S.settings.paused ? 'Lanjutkan waktu' : 'Jeda waktu'}</button></div>
   <div class="k-sec">Jadwal hari ini</div>${plan.filter(b => b.kind !== 'luang' || b.to - b.from >= 1).map(b => row(b.label, `${hh(b.from)}–${hh(b.to)}`, '')).join('')}
+  <div class="k-sec">Dokumen (KTP, KK, NPWP, ijazah)</div>${docsHtml()}
+  <div class="k-sec">Utilitas & jalan</div>${utilHtml()}
   <div class="k-sec">Agenda 7 hari ke depan</div>${evs.length ? evs.slice(0, 20).map(e => row(e.title, `${CAL.fmtDay(e.day, 'compact')} · ${AG.fmtEvTime(e.sec)} · ${e.certainty}${AG.CATS[e.cat] ? ' · ' + AG.CATS[e.cat].label : ''}`, e.amount ? `<b>${rp(e.amount)}</b>` : '')).join('') : '<p class="k-note">Tidak ada agenda.</p>'}`;
 }
+const UT_STATE = { normal: 'Normal', gangguan: 'GANGGUAN', diputus: 'DIPUTUS' };
+function utilHtml() {
+  const st = E.utilStatus(), roads = E.roadStatus(), open = st.bills.filter(b => b.status !== 'lunas'), hh = h => String(h).padStart(2, '0') + '.00';
+  const svc = st.services.map(x => row(x.name, [UT_STATE[x.state], x.outage ? `gangguan ${hh(x.outage.start)}–${hh(x.outage.end)}` : null, `${rp(x.rate)}/${x.unit}`].filter(Boolean).join(' · '), '')).join('');
+  const bills = open.map(b => row(`Tagihan ${b.svc === 'listrik' ? 'Listrik' : 'Air'}`, `${b.usage} ${b.svc === 'listrik' ? 'kWh' : 'm³'} · jatuh tempo hari ke-${b.due + 1}${b.status === 'telat' ? ' · TELAT, denda ' + rp(b.fee) : ''}`, `<button class="k-btn pri" data-utpay="${b.id}">Bayar ${rp(b.owed)}</button>`)).join('') || '<p class="k-note">Tidak ada tagihan.</p>';
+  const rd = roads.map(r => row(r.name, `${r.surface} · ${r.cond}/100 (${r.label})${r.repair ? ` · diperbaiki ${r.repair.crew} pekerja, ${r.repair.left} hari lagi` : ''}`, r.canReport ? `<button class="k-btn" data-roadrep="${r.key}">Laporkan</button>` : '')).join('');
+  return svc + bills + (open.length > 1 ? `<div class="k-rt" style="justify-items:start"><button class="k-btn" data-utpayall>Bayar semua (${open.length})</button></div>` : '') + rd;
+}
+const DOC_TXT = { terbit: 'Terbit', diproses: 'Diproses', perlu_diperbarui: 'Perlu diperbarui', belum: 'Belum punya' };
+function docsHtml() {
+  return E.docsList().filter(r => r.kind !== 'kendaraan').map(r => {
+    const sub = [DOC_TXT[r.status] || r.status, r.no, r.status === 'diproses' ? `terbit hari ke-${r.ready}` : null, r.kind === 'ijazah' ? `legalisir ${r.legal}×` : null, r.reason].filter(Boolean).join(' · ');
+    const btn = r.kind === 'resmi' ? (r.canApply ? `<button class="k-btn pri" data-docapply="${r.id}">${r.status === 'perlu_diperbarui' ? 'Perbarui' : 'Ajukan'}${r.fee ? ' ' + rp(r.fee) : ''}</button>` : '') : `<button class="k-btn" data-doclegal="${esc(r.no)}"${r.canApply ? '' : ' disabled'}>Legalisir ${rp(r.fee)}</button>`;
+    return row(r.name, sub, btn);
+  }).join('') || '<p class="k-note">Belum ada dokumen.</p>';
+}
 SERVICES.balai = { title: 'Balai Desa', icon: 'calendar', html: balaiHtml,
-  bind: (el, ctx) => el.addEventListener('click', e => { if (e.target.closest('[data-pause]')) { E.setPaused(!E.S.settings.paused); ctx.refresh(); } }) };
+  bind: (el, ctx) => el.addEventListener('click', e => { if (e.target.closest('[data-pause]')) { E.setPaused(!E.S.settings.paused); ctx.refresh(); return; } const up = e.target.closest('[data-utpay]'), ua = e.target.closest('[data-utpayall]'), rr = e.target.closest('[data-roadrep]'); if (up) { ctx.res(E.utilPay(up.dataset.utpay)); ctx.refresh(); return; } if (ua) { ctx.res(E.utilPayAll()); ctx.refresh(); return; } if (rr) { ctx.res(E.roadReport(rr.dataset.roadrep)); ctx.refresh(); return; } const a = e.target.closest('[data-docapply]'), l = e.target.closest('[data-doclegal]'); if (a) { ctx.res(E.docApply(a.dataset.docapply)); ctx.refresh(); } else if (l && !l.disabled) { ctx.res(E.docLegalize(l.dataset.doclegal)); ctx.refresh(); } }) };
 
 // ——— Pusat UMKM: kelola & buka bisnis lewat E.openBusiness / E.restock / E.setBizParam / E.closeBiz ———
 const UM = { sel: null };
@@ -258,7 +302,7 @@ function umkmHtml() {
   const owned = E.S.businesses.filter(b => b.status === 'buka'), cats = E.BUSINESS_CATALOG;
   if (!UM.sel) UM.sel = cats[0].id;
   const cat = E.BUSINESS_CATALOG.find(c => c.id === UM.sel), locks = E.businessLocks(cat), sup = Object.keys(E.SUPPLIERS);
-  const supName = id => E.SUPPLIERS[id].name;
+  const supName = id => E.supplierName(id);
   const ownedHtml = owned.map(b => { const c = E.BUSINESS_CATALOG.find(x => x.id === b.typeId); return `<div class="k-li k-row3" style="flex-wrap:wrap"><span><b>${esc(c.name)}</b><small>${esc(E.LOCATIONS[b.location].name)} · harga Rp ${E.fmt(b.price)} · karyawan ${b.staff} · ${c.stockBased ? `stok ${b.stock}` : 'tanpa stok'}${b.pending?.length ? ` · ${b.pending.length} pesanan datang` : ''} · laba kumulatif ${rp(b.cumProfit)}</small></span>
     <span class="k-rt"><span><input class="k-qty" style="width:90px" type="number" min="1" data-bprice="${b.bid}" value="${b.price}" aria-label="Harga"> <button class="k-btn" data-bsetprice="${b.bid}">Ubah harga</button></span>
     ${c.stockBased ? `<span><input class="k-qty" style="width:70px" type="number" min="1" value="20" data-bqty="${b.bid}" aria-label="Jumlah restock"> <button class="k-btn pri" data-brestock="${b.bid}">Restock</button></span>` : ''}<button class="k-btn" data-bclose="${b.bid}">Tutup usaha</button></span></div>`; }).join('');
@@ -287,6 +331,85 @@ SERVICES.umkm = { title: 'Pusat UMKM & Studio', icon: 'business', html: umkmHtml
       else if (t.dataset.bclose) ctx.res(E.closeBiz(+t.dataset.bclose));
     });
   } };
+
+// ——— Pusat Tani & Ternak (Poin 7): memakai engine/farm.js lewat Core yang SAMA dengan halaman 2D farm.html ———
+const FARM = { tab: 'lahan' };
+function farmHtml() {
+  const f = E.farm(), FC = E.FC, FM = E.FM, d = E.dayNow(), seed = E.S.seed, eco = E.S.economy, n1 = v => (Math.round(v * 10) / 10).toLocaleString('id-ID');
+  const tabs = [['lahan', 'Lahan'], ['ternak', 'Ternak'], ['jual', 'Jual & kirim']], al = E.farmAlerts();
+  const head = `<p class="k-note">Saldo tunai <b>${rp(E.S.player.balance)}</b> · nilai aset tani ${rp(FM.farmValue(f, seed, eco, d))} · ${f.hired ? 'buruh tani aktif' : 'tanpa buruh'}.</p>
+    ${al.slice(0, 4).map(a => `<p class="k-note"><b>!</b> ${esc(a.text)}</p>`).join('')}<div class="k-row">${tabs.map(([id, l]) => `<button class="k-btn${FARM.tab === id ? ' pri' : ''}" data-ftab="${id}">${l}</button>`).join('')}<button class="k-btn" data-fhire="${f.hired ? 0 : 1}">${f.hired ? 'Berhentikan buruh' : 'Sewa buruh Rp ' + FC.HIRE_DAILY.toLocaleString('id-ID') + '/hari'}</button></div>`;
+  let body = '';
+  if (FARM.tab === 'lahan') {
+    body = `<div class="k-sec">Petak</div>` + (f.plots.map(p => { const c = p.crop, pr = c ? FM.cropProgress(p, d) : 0;
+      const sub = c ? `${FC.CROPS[c.id].name} ${Math.min(100, Math.round(pr * 100))}% · air ${Math.round(c.water)}% · hama ${Math.round(c.pest)}%` : 'kosong';
+      const right = c ? `${pr >= 1 ? `<button class="k-btn pri" data-fharvest="${p.id}">Panen</button>` : ''}<button class="k-btn" data-fcare="${p.id}:siram">Siram</button><button class="k-btn" data-fcare="${p.id}:pupuk">Pupuk</button><button class="k-btn" data-fcare="${p.id}:semprot">Semprot</button>`
+        : Object.values(FC.CROPS).filter(x => x.plot === p.kind).map(x => `<button class="k-btn" data-fplant="${p.id}:${x.id}">${esc(x.name)} ${rp(x.seed)}</button>`).join('');
+      return `<div class="k-li k-row3" style="flex-wrap:wrap"><span><b>${esc(FC.FACILITIES[p.kind].name)} ${esc(p.id)}</b><small>${p.tenure} · kesuburan ${n1(p.fert)}% · ${esc(sub)}</small></span><span class="k-rt">${right}</span></div>`; }).join('') || '<p class="k-note">Belum punya lahan.</p>')
+      + `<div class="k-sec">Beli / sewa lahan</div>` + ['sawah', 'kebun'].map(k => row(FC.FACILITIES[k].name, `${rp(FC.FACILITIES[k].buy)} · sewa ${rp(FC.FACILITIES[k].rentMonthly)}/bln`, `<button class="k-btn" data-ffac="${k}:milik">Beli</button><button class="k-btn" data-ffac="${k}:sewa">Sewa</button>`)).join('')
+      + `<div class="k-sec">Bahan</div>` + ['pupuk', 'pestisida'].map(k => row(FC.INPUTS[k].name, `stok ${n1(f.inputs[k] || 0)} ${FC.INPUTS[k].unit} · ${rp(FC.INPUTS[k].price)}`, `<button class="k-btn" data-finput="${k}:10">Beli 10</button>`)).join('');
+  } else if (FARM.tab === 'ternak') {
+    body = `<div class="k-sec">Ternak & ikan</div>` + (f.herds.map(h => { const sp = FC.ANIMALS[h.sp], v = FM.herdView(f, h), house = f.houses.find(x => x.id === h.house);
+      return `<div class="k-li k-row3" style="flex-wrap:wrap"><span><b>${esc(sp.name)} ×${h.count}</b><small>umur ${h.age} hari · ${n1(h.weight)} kg${v.ready ? ' · siap jual' : ''} · sehat ${Math.round(h.health)}%${h.sick ? ' · SAKIT' : ''} · kandang bersih ${Math.round(house?.cleanliness ?? 0)}%</small></span><span class="k-rt"><button class="k-btn" data-fherd="${h.id}:bersih">Bersihkan</button>${h.sick ? `<button class="k-btn" data-fherd="${h.id}:obati">Obati</button>` : ''}<button class="k-btn" data-fherd="${h.id}:vaksin">Vaksin</button>${sp.liveKg > 0 ? `<button class="k-btn" data-fsellherd="${h.id}:hidup">Jual hidup</button>` : ''}${sp.meat ? `<button class="k-btn" data-fsellherd="${h.id}:potong">Potong</button>` : ''}</span></div>`; }).join('') || '<p class="k-note">Belum ada ternak.</p>')
+      + `<div class="k-sec">Beli bibit</div>` + Object.values(FC.ANIMALS).map(sp => { const hs = f.houses.filter(h => h.kind === sp.house), pr = FM.babyPrice(seed, eco, sp.id, d);
+        return row(sp.name, `${rp(pr)}/ekor · ${hs.length ? 'muat ' + hs.reduce((s, h) => s + FM.houseFree(f, h.id), 0) : 'butuh ' + FC.FACILITIES[sp.house].name.toLowerCase()}`, hs.length ? `<button class="k-btn" data-fbuy="${sp.id}:10">Beli 10</button>` : ''); }).join('')
+      + `<div class="k-sec">Kandang & pakan</div>` + ['kandangunggas', 'kandangternak', 'kolam', 'stup', 'rumahkupu'].map(k => row(FC.FACILITIES[k].name, rp(FC.FACILITIES[k].buy), `<button class="k-btn" data-ffac="${k}:milik">Bangun</button>`)).join('')
+      + ['pakanunggas', 'pakanternak', 'pakanikan', 'obathewan', 'vaksin'].map(k => row(FC.INPUTS[k].name, `stok ${n1(f.inputs[k] || 0)} ${FC.INPUTS[k].unit} · ${rp(FC.INPUTS[k].price)}`, `<button class="k-btn" data-finput="${k}:20">Beli 20</button>`)).join('');
+  } else {
+    const items = Object.entries(f.store).filter(([, q]) => q > 0), biz = E.S.businesses.filter(b => b.status === 'buka' && FC.ACCEPT[b.typeId]);
+    body = `<div class="k-sec">Gudang hasil</div>` + (items.map(([k, q]) => { const p = FC.PRODUCTS[k];
+      return `<div class="k-li k-row3" style="flex-wrap:wrap"><span><b>${esc(p.name)}</b><small>${n1(q)} ${p.unit} · ${rp(FM.priceOf(seed, eco, k, d))}/${p.unit} · kuota pasar ${n1(FM.pasarRemaining(f, { seed, eco, day: d }, k))}</small></span><span class="k-rt"><button class="k-btn" data-fsell="${k}:pasar">Jual pasar</button><button class="k-btn" data-fsell="${k}:pengepul">Jual pengepul</button>${biz.filter(b => FC.ACCEPT[b.typeId].includes(k)).map(b => `<button class="k-btn" data-fship="${b.bid}:${k}">Kirim ke ${esc(E.BUSINESS_CATALOG.find(c => c.id === b.typeId).name)}</button>`).join('')}</span></div>`; }).join('') || '<p class="k-note">Gudang kosong. Panen atau tunggu ternak berproduksi.</p>')
+      + `<div class="k-sec">Olah hasil</div>` + Object.values(FC.RECIPES).map(r => row(r.name, `stok ${n1(f.store[r.from] || 0)} ${FC.PRODUCTS[r.from].unit} · ${r.days} hari`, `<button class="k-btn" data-fproc="${r.id}">Olah semua</button>`)).join('');
+  }
+  return activityHtml() + head + body;
+}
+SERVICES.farm = { title: 'Pusat Tani & Ternak', icon: 'tree', html: farmHtml,
+  bind: (el, ctx) => {
+    el.addEventListener('click', e => {
+      const t = e.target.closest('button'); if (!t) return; const D = t.dataset, f = E.farm(), sp = s => s.split(':');
+      if (D.ftab) { FARM.tab = D.ftab; return ctx.refresh(); }
+      if (D.fhire != null) return ctx.res(E.farmHire(D.fhire === '1'));
+      if (D.fharvest) return ctx.res(E.farmHarvest(D.fharvest));
+      if (D.fcare) { const [id, w] = sp(D.fcare); return ctx.res(E.farmCare(id, w)); }
+      if (D.fplant) { const [id, c] = sp(D.fplant); return ctx.res(E.farmPlant(id, c)); }
+      if (D.ffac) { const [k, tn] = sp(D.ffac); return ctx.res(E.farmBuyFacility(k, tn)); }
+      if (D.finput) { const [k, q] = sp(D.finput); return ctx.res(E.farmBuyInput(k, +q)); }
+      if (D.fherd) { const [id, w] = sp(D.fherd); return ctx.res(E.farmHerdCare(id, w)); }
+      if (D.fsellherd) { const [id, m] = sp(D.fsellherd), h = f.herds.find(x => x.id === id); return ctx.res(E.farmSellHerd(id, h ? h.count : 0, m)); }
+      if (D.fbuy) { const [s, q] = sp(D.fbuy), a = E.FC.ANIMALS[s], hs = f.houses.filter(h => h.kind === a.house), h = hs.find(x => E.FM.houseFree(f, x.id) >= +q * a.slot) || hs[0]; return ctx.res(E.farmBuyAnimals(s, +q, h?.id)); }
+      if (D.fsell) { const [k, c] = sp(D.fsell); return ctx.res(E.farmSell(k, f.store[k] || 0, c)); }
+      if (D.fship) { const [bid, k] = sp(D.fship); return ctx.res(E.farmToBusiness(+bid, k, f.store[k] || 0)); }
+      if (D.fproc) { const r = E.FC.RECIPES[D.fproc]; return ctx.res(E.farmProcess(D.fproc, f.store[r.from] || 0)); }
+    });
+  } };
+
+// ——— Kendaraan (Poin 9): SPBU & Bengkel, Dealer ———
+const VHC = E.VH; const n1v = v => (+v).toLocaleString('id-ID', { maximumFractionDigits: 1 });
+function vehList(withActions) {
+  const v = E.vehicles(), d = E.dayNow(); if (!v.owned.length) return `<p class="k-note">Belum punya kendaraan. Beli di Dealer.</p>`;
+  return v.owned.map(x => { const t = VHC.VEHICLES[x.type];
+    return `<div class="k-li k-row3" style="flex-wrap:wrap"><span><b>${esc(t.name)} ${x.id}</b><small>kondisi ${n1v(x.cond)}% · ${x.fuelType === 'listrik' ? 'baterai' : 'BBM'} ${n1v(x.fuel)}/${t.tank} ${VHC.fuelUnit(x.fuelType)} ${esc(x.fuelType)} · ${n1v(x.km)} km · STNK ${x.stnkUntil < d ? 'MATI' : 'sampai hari ke-' + (x.stnkUntil + 1)} · asuransi ${VHC.insured(x, d) ? esc(VHC.INSURANCE[x.ins.plan].name.split(' ')[0]) : 'tidak ada'}${x.oos > d ? ' · di bengkel' : ''}</small></span><span class="k-rt">${withActions === 'spbu' ? `${t.fuel.map(f => `<button class="k-btn" data-vfuel="${x.id}:${f}">${esc(VHC.FUEL[f].name.replace('BBM RON 90', 'Pertalite').replace('BBM RON 92', 'Pertamax'))}</button>`).join('')}<button class="k-btn" data-vserv="${x.id}">Servis ${rp(t.serviceCost)}</button><button class="k-btn" data-vstnk="${x.id}">STNK ${rp(t.stnk)}</button>${Object.values(VHC.INSURANCE).map(p => `<button class="k-btn" data-vins="${x.id}:${p.id}">${esc(p.name.split(' ')[0])} ${rp(VHC.premiumOf(x, p.id))}</button>`).join('')}` : `<button class="k-btn" data-vsell="${x.id}">Jual ${rp(VHC.sellPrice(x, d))}</button>`}</span></div>`; }).join('');
+}
+function spbuHtml() {
+  const tr = E.trafficNow(E.regionNow());
+  return activityHtml() + `<p class="k-note">Saldo tunai <b>${rp(E.S.player.balance)}</b> · Pertalite ${rp(E.fuelPriceNow('pertalite'))}/L · Pertamax ${rp(E.fuelPriceNow('pertamax'))}/L · Solar ${rp(E.fuelPriceNow('solar'))}/L · Listrik ${rp(E.fuelPriceNow('listrik'))}/kWh · lalu lintas ${esc(tr.label)}. Mengisi/servis memakan waktu game.</p>`
+    + E.vehicleAlerts().slice(0, 4).map(a => `<p class="k-note"><b>!</b> ${esc(a.text)}</p>`).join('') + `<div class="k-sec">Kendaraan saya (isi penuh sesuai tangki)</div>` + vehList('spbu');
+}
+function dealerHtml() {
+  const v = E.vehicles(), d = E.dayNow();
+  const sims = ['C', 'A'].map(c => { const ok = VHC.simValid(v, c, d); return row(`SIM ${c} (${c === 'C' ? 'motor' : 'mobil'})`, ok ? `berlaku sampai hari ke-${v.sim[c] + 1}` : `${rp(VHC.SIM[c].fee)} · lulus ±${Math.round(VHC.SIM.passRate * 100)}%`, ok ? '' : `<button class="k-btn pri" data-vsim="${c}">Ujian</button>`); }).join('');
+  return activityHtml() + `<p class="k-note">Saldo tunai <b>${rp(E.S.player.balance)}</b>. Harga sudah ditambah administrasi 2% + STNK tahun pertama.</p><div class="k-sec">Katalog</div>`
+    + Object.values(VHC.VEHICLES).map(t => row(t.name, `${esc(t.cls)} · ${rp(t.price)} · ${t.tank} ${VHC.fuelUnit(t.fuel[0])} · ${t.kmpl} km/${VHC.fuelUnit(t.fuel[0])} · ${t.seats} kursi · SIM ${VHC.KINDS[t.kind].sim}`, `<button class="k-btn pri" data-vbuy="${t.id}">Beli</button>`)).join('')
+    + `<div class="k-sec">SIM</div>${sims}<div class="k-sec">Kendaraan saya</div>` + vehList('dealer');
+}
+const vehBind = (el, ctx) => el.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return; const D = t.dataset;
+  if (D.vbuy) return ctx.res(E.vehicleBuy(D.vbuy)); if (D.vsell) return ctx.res(E.vehicleSell(D.vsell)); if (D.vsim) return ctx.res(E.vehicleSim(D.vsim));
+  if (D.vins) { const [id, pl] = D.vins.split(':'); return ctx.res(E.vehicleInsure(id, pl)); } if (D.vdrive) { const [id, to] = D.vdrive.split(':'); return ctx.res(E.driveIntercity(id, to)); } if (D.vtol) { const [id, to] = D.vtol.split(':'); return ctx.res(E.driveIntercity(id, to, { tol: true })); } if (D.vserv) return ctx.res(E.vehicleService(D.vserv)); if (D.vstnk) return ctx.res(E.vehicleStnk(D.vstnk));
+  if (D.vfuel) { const [id, ty] = D.vfuel.split(':'), x = E.vehicles().owned.find(o => o.id === id); return ctx.res(E.vehicleRefuel(id, x ? Math.floor((VHC.VEHICLES[x.type].tank - x.fuel) * 10) / 10 : 0, ty)); }
+});
+SERVICES.spbu = { title: 'SPBU & Bengkel', icon: 'fuel', html: spbuHtml, bind: vehBind };
+SERVICES.dealer = { title: 'Dealer Kendaraan', icon: 'bus', html: dealerHtml, bind: vehBind };
 
 // ——— Sekolah: status & nilai dari tampilan pendidikan server (E.EDU) + belajar mandiri (/api/edu/study) ———
 // Ujian, membaca materi, dan pendaftaran jenjang BELUM ada di panel 3D (butuh ruang ujian penuh).
@@ -333,10 +456,11 @@ function profileHtml(prof) {
   else if (lvl === 'detail') body = `<div class="k-sec">Status saat ini</div>${kvRows(PF.detail(prof))}`;
   else { const T = PF.tabs(prof, E.npcPrivacy(c), SO.seen), cur = PF.TABS.some(t => t.id === SO.tab) ? SO.tab : 'identitas', t = T[cur];
     body = `<div class="k-seg" role="tablist" style="flex-wrap:wrap;margin-top:8px">${PF.TABS.map(x => `<button role="tab" data-so="tab:${x.id}" aria-selected="${x.id === cur}" aria-pressed="${x.id === cur}">${esc(x.label)}</button>`).join('')}</div><div class="k-sec">${esc(PF.TABS.find(x => x.id === cur).label)}</div>${kvRows(t.rows)}${(t.priv || []).map(privRow).join('')}${t.note ? `<p class="k-note">${esc(t.note)}</p>` : ''}`; }
+  const goB = lvl === 'full' && SO.tab === 'lokasi' ? PF.tabs(prof, E.npcPrivacy(c), SO.seen).lokasi.go : null;
   return `<div class="k-rt" style="justify-items:start"><button class="k-btn" data-so="chat:${esc(c.id)}">← Percakapan</button></div>
     <div class="k-sec">${esc(c.name)}${SO.role ? ` <span class="k-tag">${esc(SO.role)}</span>` : ''}</div><p class="k-note"><b>${esc(q.catLabel)}</b> · ${esc(q.persLabel)}<br>${q.age} tahun · ${esc(q.job)}<br>Suasana hati: ${esc(q.moodLabel)}</p>
     <div class="k-need"><span>Percaya</span>${bar3(q.trust, '#0E7490')}<b>${q.trust}</b></div><div class="k-need"><span>Dekat</span>${bar3(q.close, '#16A34A')}<b>${q.close}</b></div>
-    <div class="k-seg" role="group" aria-label="Tingkat kartu" style="margin-top:8px">${seg.map(([v, l]) => `<button data-so="lvl:${v}" aria-pressed="${lvl === v}">${l}</button>`).join('')}</div>${body}`;
+    <div class="k-seg" role="group" aria-label="Tingkat kartu" style="margin-top:8px">${seg.map(([v, l]) => `<button data-so="lvl:${v}" aria-pressed="${lvl === v}">${l}</button>`).join('')}</div>${body}${goB ? `<div class="k-rt" style="justify-items:start;margin-top:8px"><button class="k-btn" data-so="goplace:${esc(goB.id)}">Menuju ${esc(goB.label)}</button></div>` : ''}`;
 }
 function socialHtml() {
   const err = SO.err ? `<p class="k-note"><b>${esc(SO.err)}</b></p>` : '';
@@ -346,15 +470,19 @@ function socialHtml() {
     <div class="k-sec">${esc(c.name)} · ${esc(c.catLabel)} · ${esc(r.stateLabel || '')}</div><p class="k-note" style="margin:0 0 6px">${esc(c.persLabel)} · ${c.avail?.ok ? 'tersedia' : esc(c.avail?.why || '')}</p>
     <div class="k-chat" id="k-clog">${(r.messages || []).map(m => `<div class="k-msg ${m.who === 'me' ? 'me' : 'them'}">${esc(m.text)}</div>`).join('') || '<p class="k-note">Belum ada pesan. Mulai dengan menyapa.</p>'}${r.typing ? `<div class="k-msg them"><i>${esc(c.name.split(' ')[0])} sedang mengetik…</i></div>` : ''}</div>
     ${(r.quick || []).length ? `<div class="k-chips">${r.quick.map(x => `<button class="k-btn" data-so="quick:${esc(x.k)}">${esc(x.l)}</button>`).join('')}</div>` : ''}
-    <form class="k-form" data-kform="chat" style="grid-auto-flow:column;grid-template-columns:1fr auto"><input class="k-qty" style="width:100%" name="t" maxlength="300" placeholder="Tulis pesan yang sopan…" autocomplete="off" aria-label="Pesan"><button class="k-btn pri">Kirim</button></form>`; }
+    ${c.alive === false ? '<p class="k-note"><b>Sudah meninggal dunia.</b> Kamu tidak bisa lagi mengirim pesan.</p>' : ''}<form class="k-form" data-kform="chat" ${c.alive === false ? 'hidden ' : ''}style="grid-auto-flow:column;grid-template-columns:1fr auto"><input class="k-qty" style="width:100%" name="t" maxlength="300" placeholder="Tulis pesan yang sopan…" autocomplete="off" aria-label="Pesan"><button class="k-btn pri">Kirim</button></form>`; }
   const ov = SO.ov; if (!ov) return `${err}<p class="k-note">Memuat kontak…</p>`;
   return `${err}<p class="k-note">Reputasi sosial ${ov.reputation?.score ?? '—'}/100 · ${ov.unread || 0} pesan baru</p><div class="k-sec">Kontak</div>` + (ov.contacts || []).map(c => `<button class="k-li k-row3" data-so="chat:${esc(c.id)}" style="width:100%;text-align:left"><span><b>${esc(c.name)}</b><small>${c.last ? esc((c.last.who === 'me' ? 'Kamu: ' : '') + c.last.text) : esc(c.catLabel) + ' · belum ada percakapan'}</small></span><span class="k-rt">${c.unread ? '<span class="k-tag">Baru</span>' : ''}</span></button>`).join('');
 }
+/** Daftar kontak relasi untuk menentukan rupa warga 3D (pekerjaan/umur/mood). [] bila belum ada/gagal. */
+export async function loadResidentContacts() { try { const r = await SL.rd('/api/rel/overview'); return r.ok ? (r.contacts || []) : []; } catch { return []; } }
+/** Hanya 1 dari 3 warga di jalan yang sudah kamu kenal (kontak relasi); sisanya orang asing — tidak punya kartu/info pribadi. */
+export const isKnownResident = seed => seed % 3 === 0;
 // Warga di dunia 3D ↔ kontak sistem relasi: warga ke-k (peran = ROLE_LIST) memakai kontak ke-(k mod jumlah kontak). Deterministik, tanpa data baru.
 export async function npcPrep(npc, view = 'profile') {
   SO.keep = true; SO.role = npc.role; SO.seen = npc.region && E.regionInfo(npc.region) ? `${E.regionInfo(npc.region).wilayah} — ${E.regionInfo(npc.region).name}` : null; SO.view = 'list'; await soLoad();
-  const cs = SO.ov?.contacts || []; if (!cs.length) { SO.keep = false; return false; }
-  SO.id = cs[npc.seed % cs.length].id; SO.lvl = 'quick'; SO.view = view; await soLoad(); return SO.view === view;
+  const cs = (SO.ov?.contacts || []).filter(c => c.alive !== false); if (!cs.length) { SO.keep = false; return false; }
+  SO.id = cs[Math.floor(npc.seed / 3) % cs.length].id; SO.lvl = 'quick'; SO.view = view; await soLoad(); return SO.view === view;
 }
 /** Kontak relasi untuk warga 3D (untuk menu "Tanya info" tanpa membuka sheet). null bila belum ada kontak. */
 export async function npcContact(npc) { return (await npcPrep(npc, 'profile')) ? SO.prof?.contact || null : null; }
@@ -362,6 +490,7 @@ SERVICES.social = { title: 'Sosial & Pesan', icon: 'people', html: socialHtml, p
   bind: (el, ctx) => {
     const go = async (view, id) => { SO.view = view; if (id) SO.id = id; await soLoad(); ctx.refresh(); const lg = el.querySelector('#k-clog'); if (lg) lg.scrollTop = lg.scrollHeight; };
     el.addEventListener('click', async e => { const t = e.target.closest('[data-so]'); if (!t) return; const [k, v] = t.dataset.so.split(':');
+      if (k === 'goplace') { if (ctx.goTo) ctx.goTo(v); else ctx.toast('Buka peta 3D untuk menuju ke sana.'); return; }
       if (k === 'lvl') { SO.lvl = v; ctx.refresh(); return; } if (k === 'tab') { SO.tab = v; SO.lvl = 'full'; ctx.refresh(); return; }
       if (k === 'list') return go('list'); if (k === 'chat' || k === 'profile') { if (k === 'profile') { SO.lvl = 'quick'; } return go(k, v); }
       if (k === 'ask') { const r = E.askNpc(SO.prof.contact, v); ctx.toast(r.message || r.error); return go('profile'); }
@@ -395,7 +524,7 @@ function marketHtml() {
   if (MK.view === 'auth' && m) { const reg = MK.auth === 'daftar';
     return `${err}<div class="k-rt" style="justify-items:start">${back}</div><div class="k-sec">${esc(m.name)} — ${reg ? 'Daftar akun' : 'Masuk'}</div><form class="k-form" data-mkform="auth">
       ${reg ? `<input class="k-qty" style="width:100%" name="name" placeholder="Nama lengkap" value="${esc(E.S?.player?.name || '')}" required>` : ''}<input class="k-qty" style="width:100%" name="username" placeholder="Username (huruf kecil, angka, _)" autocapitalize="none" required>
-      ${reg ? `<input class="k-qty" style="width:100%" name="email" type="email" placeholder="Email" required><input class="k-qty" style="width:100%" name="phone" type="tel" placeholder="Nomor telepon 08…" required><input class="k-qty" style="width:100%" name="address" placeholder="Alamat lengkap" required>
+      ${reg ? `<input class="k-qty" style="width:100%" name="email" type="email" placeholder="Email game (nama@bizsim.test)" value="${esc(E.contactNow?.().email || '')}" required><input class="k-qty" style="width:100%" name="phone" type="tel" placeholder="Nomor HP game 0000-1234-5678" value="${esc(E.contactNow?.().phone || '')}" required>${addrFieldsHtml(MK.la.city, defaultAddrText(MK.la.city, E.addressNow?.()), { cls: 'k-qty', wrap: false })}
       <select class="k-qty" style="width:100%" name="city">${(MK.la.cities || []).map(c => `<option value="${esc(c.city)}" data-p="${esc(c.province)}"${c.city === MK.la.city ? ' selected' : ''}>${esc(c.city)}</option>`).join('')}</select><input type="hidden" name="province" value="${esc((MK.la.cities || []).find(c => c.city === MK.la.city)?.province || '')}">` : ''}
       <input class="k-qty" style="width:100%" name="password" type="password" placeholder="Password${reg ? ' (min. 8, huruf & angka)' : ''}" autocomplete="${reg ? 'new-password' : 'current-password'}" required>
       <div class="k-rt" style="justify-items:start"><button class="k-btn pri" type="submit">${reg ? 'Buat akun' : 'Masuk'}</button>${m.account ? '' : `<button class="k-btn" type="button" data-mk="authmode:${reg ? 'masuk' : 'daftar'}">${reg ? 'Sudah punya akun' : 'Daftar baru'}</button>`}</div></form>`; }
@@ -410,14 +539,21 @@ function marketHtml() {
   const la = MK.la; if (!la) return `${err}<p class="k-note">Memuat marketplace…</p>`;
   return `${err}<p class="k-note">Empat marketplace fiktif dengan biaya dan promo berbeda. Akun dibuat per marketplace.</p>` + la.markets.map(m => row(m.name, `${m.tagline} · ★ ${m.rating} · ${m.productCount} produk · ${m.account ? '@' + m.account.username + (m.account.loggedIn ? ' (masuk)' : '') : 'belum punya akun'}`, `<button class="k-btn pri" data-mk="open:${esc(m.id)}">${m.account?.loggedIn ? 'Buka' : m.account ? 'Masuk' : 'Daftar'}</button>`)).join('');
 }
+function driveRows(here) {
+  const V = E.vehicles(); if (!V.owned.length) return `<div class="k-sec">Menyetir sendiri</div><p class="k-note">Belum punya kendaraan. Beli di Dealer (Perkotaan/Metropolitan).</p>`;
+  const d = E.dayNow();
+  return `<div class="k-sec">Menyetir sendiri</div>` + V.owned.map(x => { const t = E.VH.VEHICLES[x.type];
+    return E.regions().filter(r => r.id !== here).map(r => { const km = E.VH.intercityKm(here, r.id), need = km / (t.kmpl * E.VH.FUEL[x.fuelType].eff), why = x.oos > d ? 'Kendaraan di bengkel.' : !E.VH.simValid(V, E.VH.KINDS[t.kind].sim, d) ? `Butuh SIM ${E.VH.KINDS[t.kind].sim}.` : x.fuel + 1e-9 < need ? `BBM kurang (butuh ${Math.ceil(need * 10) / 10} L).` : NE.blockedReason() || null;
+      return row(`${t.name} ${x.id} → ${r.wilayah}`, `${km} km · BBM ±${Math.ceil(need * 10) / 10} L · sisa ${n1v(x.fuel)} L`, btn(`data-vdrive="${x.id}:${r.id}"`, 'Setir', why, true) + (t.kind === 'mobil' ? btn(`data-vtol="${x.id}:${r.id}"`, `Via tol ${rp(E.tolInfo('mobil').quote(km))}`, why, true) : '')); }).join(''); }).join('');
+}
 SERVICES.terminal = {
   title: 'Terminal Antarwilayah', icon: 'bus',
   html: () => { const here = E.regionNow(), m = F.merchant('busantar'), ts = E.travelState(), open = m ? F.openNow(m) : false;
     const rows = E.regions().filter(r => r.id !== here).map(r => { const tr = E.tripFor(here, r.id), it = tr && F.item(tr.item); if (!it) return row(r.wilayah, 'Tiket belum termuat. Periksa koneksi.', ''); const reason = !open ? 'Terminal tutup (05:00–22:00).' : why(tr.min);
       return row(`${r.wilayah} — ${r.name}`, `${tr.min} menit · ${fxText(it.fx)} · ${r.blurb}`, `<b>${rp(it.price)}</b>${btn(`data-trip="${esc(r.id)}"`, 'Beli tiket', reason, true)}`); }).join('');
     return `${activityHtml()}${ts ? `<div class="k-note" role="status">Dalam perjalanan ke <b>${esc(E.regionInfo(ts.to).wilayah)}</b> — ${Math.round(ts.pct * 100)}%.</div>` : ''}<div class="k-sec">Kamu di ${esc(E.regionInfo(here).wilayah)} · ${esc(E.regionInfo(here).name)}</div>${rows}
-    <p class="k-note">Perjalanan memakan waktu game dan ditampilkan di jalan antarwilayah. Kendaraan pribadi (menyetir sendiri) hadir di versi mendatang.</p>`; },
-  bind: (el, ctx) => el.addEventListener('click', e => { const b = e.target.closest('[data-trip]'); if (b) buyTrip(b.dataset.trip, ctx); }),
+    ${driveRows(here)}<p class="k-note">Perjalanan memakan waktu game dan ditampilkan di jalan antarwilayah. Menyetir sendiri memakai BBM, SIM, STNK, dan risiko kecelakaan kendaraanmu; kendaraan ikut ke wilayah tujuan.</p>`; },
+  bind: (el, ctx) => el.addEventListener('click', e => { const b = e.target.closest('[data-trip]'); if (b) buyTrip(b.dataset.trip, ctx); const dv = e.target.closest('[data-vdrive]'); if (dv) { const [id, to] = dv.dataset.vdrive.split(':'); ctx.res(E.driveIntercity(id, to)); } const dt = e.target.closest('[data-vtol]'); if (dt) { const [id, to] = dt.dataset.vtol.split(':'); ctx.res(E.driveIntercity(id, to, { tol: true })); } }),
 };
 SERVICES.hub = { title: 'Pusat Marketplace', icon: 'store', html: marketHtml, prepare: () => { MK.view = 'launcher'; return mkLoad(); },
   bind: (el, ctx) => {
@@ -433,7 +569,12 @@ SERVICES.hub = { title: 'Pusat Marketplace', icon: 'store', html: marketHtml, pr
       if (k === 'del') { const [l, vv] = v.split('|'); return cartOp('remove', { listing: l, variant: vv }); }
       if (k === 'checkout') { await openMpCheckout({ market: mkMarket(), onDone: () => go('cart') }); return go('cart'); } });
     el.addEventListener('change', e => { const c = e.target.closest('[data-mksel]'); if (c) { const [l, vv] = c.dataset.mksel.split('|'); cartOp('select', { listing: l, variant: vv, on: c.checked }); } });
+    // Form daftar: kota → jalan milik wilayah kota itu + provinsi; alamat dirakit dari jalan + nomor (format alamat game).
+    const syncAddr = f => { const q = n => f.elements[n]; if (!q('jalan')) return; q('address').value = joinAddr(q('jalan').value, Math.max(1, Math.min(999, Math.floor(Number(q('nomor').value) || 1)))); const o = q('city')?.selectedOptions[0]; if (o && q('province')) q('province').value = o.dataset.p || ''; };
+    el.addEventListener('change', e => { const f = e.target.closest('[data-mkform=auth]'); if (!f || !f.elements.jalan) return;
+      if (e.target.name === 'city') { const st = streetsOf(e.target.value); f.elements.jalan.innerHTML = st.map(x => `<option>${esc(x)}</option>`).join(''); } syncAddr(f); });
     el.addEventListener('submit', async e => { e.preventDefault(); const f = e.target.closest('[data-mkform]'); if (!f) return;
+      if (f.dataset.mkform === 'auth') syncAddr(f);
       if (f.dataset.mkform === 'search') return go('products', { q: f.q.value.trim() });
       const reg = MK.auth === 'daftar', body = Object.fromEntries(new FormData(f)); f.querySelector('button[type=submit]').disabled = true;
       let r; try { r = await MP.act(MK.m, reg ? 'register' : 'login', body); } catch { r = { ok: false, error: 'Koneksi gagal.' }; }

@@ -8,5 +8,5 @@ t('set agama: valid tersimpan (+hari), tak dikenal ditolak, bisa dikosongkan', (
   assert.equal(PP.setFaith(S, 'hindu', 9).ok, true); assert.equal(S.faith.since, 7, 'tidak berubah bila sama'); assert.equal(PP.setFaith(S, 'xyz').ok, false); assert.equal(S.faith.id, 'hindu');
   assert.equal(PP.setFaith(S, '').ok, true); assert.equal(PP.current(S), null);
 });
-t('aksi taman & ibadah: efek berupa kebutuhan valid, durasi positif', () => { for (const a of [...PP.PARK_ACTIONS, PP.worshipAction(PP.FAITHS[0])]) { assert.ok(a.min > 0 && a.id && a.label); assert.ok(Object.keys(a.fx).every(k => ['mood', 'stress', 'energy', 'health'].includes(k))); } });
+t('aksi taman & ibadah: efek berupa kebutuhan valid, durasi positif', () => { for (const a of [...PP.PARK_ACTIONS, PP.worshipAction(PP.FAITHS[0])]) { assert.ok(a.min > 0 && a.id && a.label); assert.ok(Object.keys(a.fx).every(k => ['mood', 'stress', 'energy', 'health', 'thirst', 'hygiene'].includes(k))); } });
 console.log(`publicplaces: ${pass} lulus, ${fail} gagal`); process.exit(fail ? 1 : 0);

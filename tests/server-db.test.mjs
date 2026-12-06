@@ -35,13 +35,13 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok', na
 const DB = '/tmp/bizsim-server-test.db'; for (const f of [DB, DB + '-wal', DB + '-shm']) fs.rmSync(f, { force: true });
 const srv = await start(8793, { BIZSIM_DB: DB });
 const P = 8793, V = 'bzv-uji-profil-0001';
-const body = { name: 'Sari Wulandari', birthDate: '2019-07-14', family: 'menengah', city: 'Pacitan', gameDay: 0 };
+const body = { name: 'Sari Wulandari', birthDate: '2019-07-14', family: 'menengah', city: 'Tanjung Asri', gameDay: 0 };
 try {
   await t('health: skema siap', async () => { const r = await call(P, null, 'GET', '/api/health'); assert.equal(r.status, 200); assert.equal(r.schema, true); });
   await t('POST /api/profile menyimpan dan membaca ulang (tidak 500)', async () => {
     const r = await call(P, V, 'POST', '/api/profile', body);
     assert.equal(r.status, 200, r.error); assert.ok(r.ok); assert.match(r.charId, /^CHR-/); assert.equal(r.profile.name, 'Sari Wulandari'); assert.ok(r.edu && r.edu.status === 'not-enrolled');
-    const s = await call(P, V, 'GET', '/api/state'); assert.equal(s.charId, r.charId); assert.equal(s.profile.city, 'Pacitan');
+    const s = await call(P, V, 'GET', '/api/state'); assert.equal(s.charId, r.charId); assert.equal(s.profile.city, 'Tanjung Asri');
   });
   await t('baris database tidak berisi NULL', async () => {
     const { createRequire } = await import('node:module');
@@ -50,12 +50,15 @@ try {
     assert.ok(row && row.visitor && row.char_id && row.profile && row.edu);
   });
   await t('validasi: nama pendek, tanggal lahir, usia', async () => {
-    assert.equal((await call(P, V, 'POST', '/api/profile', { ...body, name: 'A' })).status, 400);
-    assert.equal((await call(P, V, 'POST', '/api/profile', { ...body, birthDate: '2000-01-01' })).status, 400);
-    assert.equal((await call(P, V, 'POST', '/api/profile', { ...body, birthDate: 'x' })).status, 400);
+    assert.equal((await call(P, V, 'POST', '/api/profile', { ...body, name: 'A', replace: true })).status, 400);
+    assert.equal((await call(P, V, 'POST', '/api/profile', { ...body, birthDate: '2000-01-01', replace: true })).status, 400);
+    assert.equal((await call(P, V, 'POST', '/api/profile', { ...body, birthDate: 'x', replace: true })).status, 400);
+    for (const bad of [{ city: 'Jakarta' }, { city: '' }, { birthPlace: 'Surabaya?' }, { city: 'Arunika', birthPlace: 'Atlantis' }]) assert.equal((await call(P, V, 'POST', '/api/profile', { ...body, ...bad, replace: true })).status, 400, JSON.stringify(bad));
+    const fp = await call(P, V, 'POST', '/api/profile', { ...body, province: 'Jawa Timur', replace: true }); assert.ok(fp.ok); assert.equal(fp.profile.province, 'Pesisir Timur', 'provinsi diturunkan server, bukan dari klien');
+    assert.equal((await call(P, V, 'PATCH', '/api/profile', { city: 'Jakarta' })).status, 400);
   });
   await t('PATCH profil tersimpan; pemain lain tidak terpengaruh', async () => {
-    const r = await call(P, V, 'PATCH', '/api/profile', { nickname: 'Sar', city: 'Malang' }); assert.ok(r.ok); assert.deepEqual(r.changed.sort(), ['city', 'nickname']);
+    const r = await call(P, V, 'PATCH', '/api/profile', { nickname: 'Sar', city: 'Arunika' }); assert.ok(r.ok); assert.deepEqual(r.changed.sort(), ['city', 'nickname']);
     const o = await call(P, 'bzv-orang-lain-9999', 'GET', '/api/state'); assert.equal(o.profile, null);
   });
   await t('karakter baru tidak mewarisi ijazah/riwayat karakter lama', async () => {

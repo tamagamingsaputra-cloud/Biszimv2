@@ -2,7 +2,10 @@
 // permintaan uang, pinjaman/cicilan/janji, bantuan non-finansial, reputasi sosial, dan otonomi NPC.
 // Prinsip: tanpa Math.random (semua hash id+hari → server/klien/tes sepaham), uang hanya lewat FINANCE.core (debit/kredit/ledger yang sama),
 // teks chat TIDAK menjadi bukti transaksi (status diambil dari fin_tx), memori & riwayat dibatasi agar efisien, cooldown + batas pesan/hari.
+const CAT = require('./catalog.cjs');
 const M = require('./market-catalog.cjs');
+const LC = require('./life-catalog.cjs'); // harga barang kehidupan sehari-hari (sumber tunggal, dipakai NPC menjawab "berapa harga X")
+const DI = require('./dialog-intent.cjs'); // V3 §3.2 intent pesan bebas (murni)
 const { hf } = M;
 const DAY = 86400, WARM = 14, MAX_MEM = 12, MAX_MSG = 400;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -63,10 +66,12 @@ module.exports = function mountRelation(app, H, F, CM, SL) {
   CREATE TABLE IF NOT EXISTS rl_loans (id TEXT PRIMARY KEY, visitor TEXT, contact TEXT, dir TEXT, principal INTEGER, total INTEGER, interest REAL, due_day INTEGER, created_day INTEGER, paid INTEGER DEFAULT 0, status TEXT, installments INTEGER DEFAULT 1, recv TEXT, note TEXT, late_steps INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS rl_prom (id TEXT PRIMARY KEY, visitor TEXT, contact TEXT, text TEXT, due_day INTEGER, status TEXT, created_abs INTEGER, loan TEXT);
   CREATE TABLE IF NOT EXISTS rl_ev (visitor TEXT, key TEXT, abs INTEGER, n INTEGER DEFAULT 0, PRIMARY KEY (visitor, key));
+  CREATE TABLE IF NOT EXISTS rl_life (id INTEGER PRIMARY KEY AUTOINCREMENT, visitor TEXT, contact TEXT, day INTEGER, kind TEXT, text TEXT);
   CREATE TABLE IF NOT EXISTS rl_xfer (id TEXT PRIMARY KEY, visitor TEXT, contact TEXT, kind TEXT, amount INTEGER, fee INTEGER, tx TEXT, day INTEGER, abs INTEGER, note TEXT, req TEXT, loan TEXT, dir TEXT);`;
-  const TABLES = ['rl_state', 'rl_contacts', 'rl_edges', 'rl_threads', 'rl_msgs', 'rl_mem', 'rl_req', 'rl_loans', 'rl_prom', 'rl_ev', 'rl_xfer'];
+  const TABLES = ['rl_state', 'rl_contacts', 'rl_edges', 'rl_threads', 'rl_msgs', 'rl_mem', 'rl_req', 'rl_loans', 'rl_prom', 'rl_ev', 'rl_xfer', 'rl_life'];
   function migrate() {
     db.exec(SCHEMA);
+    for (const col of ['born_day INTEGER', 'alive INTEGER DEFAULT 1', 'died_day INTEGER']) { try { db.exec('ALTER TABLE rl_contacts ADD COLUMN ' + col); } catch { /* kolom sudah ada */ } }
     for (const ix of ['CREATE INDEX IF NOT EXISTS ix_rl_msgs ON rl_msgs (visitor, contact, id)', 'CREATE INDEX IF NOT EXISTS ix_rl_req ON rl_req (visitor, status)', 'CREATE INDEX IF NOT EXISTS ix_rl_loans ON rl_loans (visitor, status)', 'CREATE INDEX IF NOT EXISTS ix_rl_mem ON rl_mem (visitor, contact)', 'CREATE INDEX IF NOT EXISTS ix_rl_xfer ON rl_xfer (visitor, day)']) { try { db.exec(ix); } catch { /* indeks opsional */ } }
   }
   const reset = v => { for (const t of TABLES) db.prepare(`DELETE FROM ${t} WHERE visitor=?`).run(v); };
@@ -116,6 +121,24 @@ module.exports = function mountRelation(app, H, F, CM, SL) {
 
   // ————————————————————————— teks dialog (templat, bukan pemahaman bahasa alami) —————————————————————————
   const TXT = {
+    // DIA-001: jawaban intent pesan bebas. NPC hanya menyatakan yang ia tahu (nama, usia, pekerjaan, tujuan); selebihnya mengaku tidak tahu / minta klarifikasi.
+    kenal: { warm: ['Salam kenal, {p}! {intro}'], reserved: ['{intro}'], formal: ['Salam kenal. {intro}'], touchy: ['Oh, iya. {intro}'] },
+    kerja: { warm: ['{job} Kalau kamu sendiri?'], reserved: ['{job}'], formal: ['{job}'], touchy: ['{job} Kenapa tanya?'] },
+    arah: { warm: ['Soal arah ke {x}, aku tidak bisa memastikan, takut salah kasih tahu. Coba lihat Peta di menu atau tanya warga sekitar ya.'], reserved: ['Aku tidak tahu pasti arah ke {x}. Cek Peta.'], formal: ['Maaf, saya tidak dapat memastikan arah ke {x}. Silakan lihat Peta atau tanya warga sekitar.'], touchy: ['Aku tidak tahu arah ke {x}. Lihat Peta saja.'] },
+    harga_tahu: { warm: ['Setahuku {item} sekitar {price} di {shop}. Bisa saja berubah ya.'], reserved: ['{item} sekitar {price} di {shop}.'], formal: ['Setahu saya {item} sekitar {price} di {shop}; harga dapat berubah.'], touchy: ['{item} sekitar {price} di {shop}. Itu saja yang kutahu.'] },
+    harga: { warm: ['Harga {x} aku tidak tahu pasti, takut salah sebut. Cek langsung di tokonya ya.'], reserved: ['Aku tidak tahu harga {x}. Cek di tokonya.'], formal: ['Maaf, saya tidak mengetahui harga {x}. Silakan cek langsung di tokonya.'], touchy: ['Mana aku tahu harga {x}. Tanya di tokonya.'] },
+    pribadi: { warm: ['Itu pertanyaan yang cukup pribadi. Kalau kita sudah cukup dekat, coba pakai menu Tanya info di kartuku ya.'], reserved: ['Itu pribadi. Pakai menu Tanya info di kartuku.'], formal: ['Maaf, itu informasi pribadi. Silakan gunakan menu Tanya info pada kartu profil.'], touchy: ['Itu urusan pribadiku.'] },
+    pamit: { warm: ['Oke, sampai jumpa! Hati-hati ya.'], reserved: ['Oke, sampai nanti.'], formal: ['Baik, sampai jumpa.'], touchy: ['Oke, sampai nanti.'] },
+    unknown: { warm: ['Maaf, aku kurang paham maksudmu. Bisa ceritakan dengan kata lain?'], reserved: ['Maksudnya apa ya?'], formal: ['Mohon maaf, saya kurang memahami maksud Anda. Bisa dijelaskan lagi?'], touchy: ['Hah? Aku tidak mengerti maksudmu.'] },
+    lost: { warm: ['Eh, tadi kita bahas apa ya? Aku lupa nyambungnya. Bisa diulang?'], reserved: ['Yang mana maksudmu? Sudah lama kita tidak membahasnya.'], formal: ['Mohon maaf, saya kurang yakin topik yang dimaksud. Bisa diulang?'], touchy: ['Tadi bahas apa? Ulangi saja.'] },
+    busy_late: { warm: ['Maaf baru sempat balas, tadi aku {why}.'], reserved: ['Baru sempat balas, tadi {why}.'], formal: ['Mohon maaf baru dapat membalas, tadi saya {why}.'], touchy: ['Baru sempat balas, tadi {why}.'] },
+    topic_change: { warm: ['Oke, ganti topik ya.'], reserved: ['Oke, soal lain.'], formal: ['Baik, beralih ke topik lain.'], touchy: ['Oh, topiknya lain lagi.'] },
+    follow_kabar: { warm: ['Masih sama seperti tadi, lagi {goal}. Kamu sendiri ada cerita?'], reserved: ['Masih sama, lagi {goal}.'], formal: ['Masih sama seperti tadi, saya fokus {goal}.'], touchy: ['Sama saja, lagi {goal}.'] },
+    follow_kenal: { warm: ['Seperti tadi, aku {nm}. Kalau mau tahu lebih jauh, kita ngobrol pelan-pelan saja ya.'], reserved: ['Itu saja dulu yang bisa kubilang.'], formal: ['Itu yang dapat saya sampaikan untuk saat ini.'], touchy: ['Itu saja dulu.'] },
+    follow_kerja: { warm: ['Soal itu intinya seperti yang kubilang tadi. Ada hal spesifik yang mau kamu tanyakan?'], reserved: ['Seperti tadi. Mau tanya apa lagi?'], formal: ['Seperti yang saya sampaikan tadi. Ada hal spesifik yang ingin ditanyakan?'], touchy: ['Ya seperti tadi. Mau tanya apa lagi?'] },
+    follow_unk: { warm: ['Soal {label} tadi, aku belum bisa memastikan. Yang mana persisnya yang kamu cari?'], reserved: ['Soal {label} tadi aku belum tahu pasti. Yang mana?'], formal: ['Terkait {label} tadi, saya belum dapat memastikan. Yang mana persisnya?'], touchy: ['Soal {label} tadi aku tidak tahu. Yang mana?'] },
+    follow_pribadi: { warm: ['Aku belum mau membahas itu lebih jauh.'], reserved: ['Belum mau membahas itu.'], formal: ['Mohon maaf, saya belum bersedia membahasnya lebih jauh.'], touchy: ['Sudah kubilang, itu pribadi.'] },
+    follow_misc: { warm: ['Soal itu, kabari saja lewat tombol yang tersedia ya, supaya tercatat jelas.'], reserved: ['Kabari saja lewat tombol yang ada.'], formal: ['Silakan lanjutkan melalui tombol yang tersedia.'], touchy: ['Pakai tombol yang ada saja.'] },
     generic: { warm: ['Oke, noted ya.', 'Siap, terima kasih sudah kabari.'], reserved: ['Oke.', 'Baik, noted.'], formal: ['Baik, terima kasih atas informasinya.'], touchy: ['Iya.', 'Oke, noted.'] },
     sapa: { warm: ['Halo {p}! Lagi apa nih? Udah lama ngga ngobrol.', 'Hai {p}, apa kabar? Semoga harimu lancar ya.'], reserved: ['Halo {p}. Apa kabar?', 'Hai. Lagi sibuk?'], formal: ['Selamat {t}, {p}. Semoga sehat selalu.'], touchy: ['Hai {p}. Akhirnya ingat aku juga.'] },
     balas_sapa: { warm: ['Hai juga! Senang kamu menyapa duluan.', 'Halo! Aku baik, kamu gimana?'], reserved: ['Halo. Baik.', 'Hai, aku baik.'], formal: ['Halo, kabar saya baik. Terima kasih sudah menyapa.'], touchy: ['Oh, hai. Iya, baik.'] },
@@ -171,6 +194,20 @@ module.exports = function mountRelation(app, H, F, CM, SL) {
       if (t) ins.run(v, x.id, y.id, t); }
     return ids;
   }
+  // Teman sekelas & wali kelas NYATA: muncul setelah karakter benar-benar terdaftar di sekolah (data pendidikan server), per sekolah & tingkat.
+  // Satu kali per (institusi, kelas); kota/nama sekolah dari institusi yang diikuti. Tidak menghapus kontak lama.
+  function schoolContacts(p, clk) {
+    const e = p.edu; if (!e || e.status !== 'enrolled' || !e.institutionId || !e.grade) return;
+    const v = p.visitor, key = `sch:${e.institutionId}:${e.stage}:${e.grade}`; if (evGet(v, key)) return;
+    const n = db.prepare('SELECT COUNT(*) AS n FROM rl_contacts WHERE visitor=?').get(v).n; if (n >= 60) return;
+    evSet(v, key, clk.abs);
+    const inst = CAT.institutions.find(i => i.id === e.institutionId), sch = inst ? inst.name : 'sekolah', tag = 'sekolah:' + sch, a = ageAt(p.profile, clk.day), pt = e.stage === 'PT';
+    const ids = [];
+    for (let i = 0; i < 2; i++) ids.push(mkContact(v, n + 1 + i, { cat: 'classmate', age: Math.max(6, a + Math.floor(hf(v, key, 'a', i) * 3) - 1), job: 'Pelajar', income: pt ? 1_000_000 : 200_000 + Math.round(hf(v, key, 'al', i) * 6) * 100_000, trust: 34, close: 24, kind: tag }, clk.abs));
+    ids.push(mkContact(v, n + 3, { name: (pt ? 'Dosen ' : 'Bu/Pak Guru ') + FIRST[Math.floor(hf(v, key, 'g') * FIRST.length)] + ' ' + LAST[Math.floor(hf(v, key, 'gl') * LAST.length)], cat: 'mentor', age: 28 + Math.floor(hf(v, key, 'ga') * 26), job: pt ? 'Dosen' : 'Guru', income: 4_000_000, trust: 30, close: 18, kind: tag }, clk.abs));
+    const ins = db.prepare('INSERT OR IGNORE INTO rl_edges (visitor, a, b, type) VALUES (?,?,?,?)'); ins.run(v, ids[0], ids[1], 'teman sekelas'); ins.run(v, ids[0], ids[2], 'guru'); ins.run(v, ids[1], ids[2], 'guru');
+    for (const r of db.prepare("SELECT id FROM rl_contacts WHERE visitor=? AND cat='classmate' AND kind IS ? AND id NOT IN (?,?)").all(v, tag, ids[0], ids[1])) ins.run(v, r.id, ids[0], 'teman sekelas');
+  }
   // Kontak dinamis: rekan kerja dan mentor muncul setelah pemain benar-benar bekerja (data save game).
   function dynamicContacts(p, clk) {
     const v = p.visitor, job = p.game?.career?.job; if (!job) return;
@@ -182,6 +219,7 @@ module.exports = function mountRelation(app, H, F, CM, SL) {
 
   // ————————————————————————— jadwal & ketersediaan NPC —————————————————————————
   function avail(c, abs) {
+    if (c.alive === 0) return { ok: false, why: 'sudah meninggal', until: 24 };
     const d = dayOf(abs), hr = (abs % DAY) / 3600, dow = ((d % 7) + 7) % 7, weekday = dow < 5;
     if (hr < 6 || hr >= 22) return { ok: false, why: 'sedang tidur', until: 6 };
     const stud = c.job === 'Pelajar'; if (weekday && stud && hr >= 7 && hr < 15) return { ok: false, why: 'sedang di sekolah', until: 15 };
@@ -189,7 +227,7 @@ module.exports = function mountRelation(app, H, F, CM, SL) {
     if (hf(c.id, d, Math.floor(hr / 3), 'busy') < 0.1 * (2 - P(c).talk / 1.2)) return { ok: false, why: 'sedang sibuk', until: (Math.floor(hr / 3) + 1) * 3 };
     return { ok: true };
   }
-  const replyAt = (c, abs) => { const a = avail(c, abs); if (a.ok) return abs + 40 + Math.floor(hf(c.id, abs, 'dly') * 200); const base = Math.floor(abs / DAY) * DAY + a.until * 3600; return Math.max(abs + 60, base + Math.floor(hf(c.id, abs, 'dly2') * 1800)); };
+  const replyAt = (c, abs) => { const a = avail(c, abs); if (a.ok) return abs + 40 + Math.floor(hf(c.id, abs, 'dly') * 200); const base = Math.floor(abs / DAY) * DAY + (a.until <= (abs % DAY) / 3600 ? DAY : 0) + a.until * 3600; /* 'until' sudah lewat hari ini (mis. tidur 22–06) → besok */ return Math.max(abs + 60, base + Math.floor(hf(c.id, abs, 'dly2') * 1800)); };
   const band = (c) => { const r = c.bal / Math.max(1, c.income / 30); return r < 4 ? 'tipis' : r < 25 ? 'cukup' : 'longgar'; };
   // Kemampuan NPC membantu: tidak pernah melebihi kondisi keuangannya, sisakan cadangan seminggu.
   const capacity = (c, trustF = 1) => Math.max(0, Math.floor((c.bal - c.income / 30 * 7) * (0.15 + 0.45 * P(c).gen) * trustF / 10_000) * 10_000);
@@ -203,11 +241,92 @@ module.exports = function mountRelation(app, H, F, CM, SL) {
     db.prepare('UPDATE rl_contacts SET last_npc_abs=MAX(last_npc_abs, ?) WHERE visitor=? AND id=?').run(Math.round(abs), v, c.id);
     setThread(v, c.id, state || (ctx === 'minta_uang' ? 'request_pending' : ctx === 'kesulitan' ? 'concerned' : ctx === 'konflik' ? 'conflict' : 'friendly'), ctx === 'info' ? null : ctx, ref ? JSON.stringify(ref) : null, abs);
   }
+
+  // ————————————————————————— siklus hidup NPC (penuaan, karier, kelahiran, kematian, pewarisan) —————————————————————————
+  // Deterministik (hash id+hari, tanpa Math.random). Dihitung lazy per tick; lompatan waktu panjang dihitung sebagai satu rentang.
+  const lifeEvt = (v, cid, day, kind, text) => { db.prepare('INSERT INTO rl_life (visitor, contact, day, kind, text) VALUES (?,?,?,?,?)').run(v, cid, day, kind, text); db.prepare('DELETE FROM rl_life WHERE visitor=? AND contact=? AND id NOT IN (SELECT id FROM rl_life WHERE visitor=? AND contact=? ORDER BY id DESC LIMIT 40)').run(v, cid, v, cid); };
+  const GOLD_REF = 1_420_000;
+  const hazard = a => a < 60 ? 0.0005 : Math.min(0.5, 0.004 * Math.exp((a - 60) / 8)); // peluang meninggal per tahun game (30 hari×12)
+  // kondisi harian NPC dari jam & jadwal: aktivitas, tempat, kebutuhan (turunan jam — bukan data acak tersimpan)
+  function lifeState(c, abs) {
+    if (c.alive === 0) return { activity: 'Sudah meninggal dunia', place: 'Dimakamkan', needs: null };
+    const d = dayOf(abs), hr = (abs % DAY) / 3600, dow = ((d % 7) + 7) % 7, wk = dow < 5, stud = c.job === 'Pelajar';
+    let activity = 'Beristirahat di rumah', place = 'Rumah';
+    if (c.age < 3) { activity = hr >= 6 && hr < 20 ? 'Bermain diasuh keluarga' : 'Tidur'; place = 'Rumah'; }
+    else if (hr < 6 || hr >= 22) activity = 'Tidur';
+    else if (wk && stud && hr >= 7 && hr < 15) { activity = 'Belajar di sekolah'; place = 'Sekolah'; }
+    else if (wk && !stud && c.cat !== 'family' && c.job !== 'Pensiunan' && hr >= 8 && hr < 17) { activity = hr >= 12 && hr < 13 ? 'Makan siang' : 'Bekerja'; place = 'Tempat kerja'; }
+    else if (hr >= 6 && hr < 7) activity = 'Sarapan dan bersiap';
+    else if (hr >= 12 && hr < 13) activity = 'Makan siang';
+    else if (hr >= 18 && hr < 19) activity = 'Makan malam';
+    else if (hf(c.id, d, Math.floor(hr / 3), 'out') < 0.35) { activity = 'Berkegiatan di sekitar kampung'; place = 'Sekitar kampung'; }
+    const sinceMeal = (hr - 7 + 24) % 5.5, awake = hr >= 6 && hr < 22 ? hr - 6 : 0, daysSince = c.last_me_abs ? Math.max(0, (abs - c.last_me_abs) / DAY) : 10;
+    return { activity, place, needs: { energi: Math.round(clamp(100 - awake * 5.5, 5, 100)), lapar: Math.round(clamp(sinceMeal * 18, 0, 100)), sosial: Math.round(clamp(daysSince * 9, 0, 100)) } };
+  }
+  function lifeCatch(p, clk) {
+    const v = p.visitor, today = clk.day, e = evGet(v, 'life:last');
+    if (!e) { evSet(v, 'life:last', clk.abs, today); return; }
+    const span = Math.min(today - e.n, 3600); if (span <= 0) return; const from = today - span;
+    for (const c0 of db.prepare('SELECT * FROM rl_contacts WHERE visitor=? AND alive IS NOT 0 ORDER BY id').all(v)) {
+      let c = c0, born = c.born_day;
+      if (born == null) { born = dayOf(c.met_day) - c.age * 360 - Math.floor(hf(v, c.id, 'bd') * 360); db.prepare('UPDATE rl_contacts SET born_day=? WHERE visitor=? AND id=?').run(born, v, c.id); }
+      const na = Math.max(0, Math.floor((today - born) / 360));
+      if (na > c.age) { lifeAge(p, c, na, clk); c = fresh(v, c.id); }
+      if (c.age >= 60) { const pr = 1 - Math.pow(1 - hazard(c.age) / 360, span); if (hf(v, c.id, today, 'die') < pr) { lifeDie(p, c, from + 1 + Math.floor(hf(v, c.id, today, 'dd') * span), clk); continue; } }
+    }
+    lifeBirth(p, clk, from, span);
+    evSet(v, 'life:last', clk.abs, today);
+  }
+  function lifeAge(p, c, na, clk) {
+    const v = p.visitor, day = clk.day; db.prepare('UPDATE rl_contacts SET age=? WHERE visitor=? AND id=?').run(na, v, c.id);
+    lifeEvt(v, c.id, day, 'ulang_tahun', `Berusia ${na} tahun.`);
+    const upd = (job, inc) => db.prepare('UPDATE rl_contacts SET job=?, income=? WHERE visitor=? AND id=?').run(job, inc, v, c.id);
+    if (['Bayi', 'Balita'].includes(c.job)) { const nj = na < 3 ? 'Bayi' : na < 6 ? 'Balita' : 'Pelajar'; if (nj !== c.job) { upd(nj, nj === 'Pelajar' ? 200_000 : 0); lifeEvt(v, c.id, day, 'tumbuh', nj === 'Pelajar' ? 'Mulai bersekolah.' : 'Tumbuh menjadi anak-anak.'); } }
+    else if (c.job === 'Pelajar') { if (na >= 22) { const job = T(JOBS, hf(v, c.id, 'grad')), inc = Math.round((1_500_000 + hf(v, c.id, 'ginc') * 2_500_000) / 100_000) * 100_000; upd(job, inc); lifeEvt(v, c.id, day, 'karier', `Lulus dan mulai bekerja sebagai ${job}.`); } }
+    else if (na >= 60 && c.job !== 'Pensiunan') { upd('Pensiunan', Math.round(c.income * 0.5 / 100_000) * 100_000); lifeEvt(v, c.id, day, 'karier', `Pensiun dari pekerjaan sebagai ${c.job}.`); }
+    else if (na >= 20 && na < 60 && c.job !== 'Pensiunan') upd(c.job, Math.round(c.income * (1.03 + hf(v, c.id, na, 'raise') * 0.05) / 10_000) * 10_000);
+    if (c.close >= 50 && na >= 6 && c.alive !== 0) npcSay(p, c, 'info', `Hari ini ulang tahunku yang ke-${na}. Terima kasih sudah jadi bagian dari ceritaku!`, (day + WARM) * DAY + 8 * 3600 + Math.floor(hf(c.id, na, 'bh') * 4 * 3600));
+  }
+  function lifeDie(p, c, dd, clk) {
+    const v = p.visitor, at = (dd + WARM) * DAY + 7 * 3600, other = db.prepare("SELECT * FROM rl_contacts WHERE visitor=? AND cat='family' AND alive IS NOT 0 AND id<>?").all(v, c.id);
+    db.prepare('UPDATE rl_contacts SET alive=0, died_day=?, need=NULL WHERE visitor=? AND id=?').run(dd, v, c.id);
+    db.prepare("UPDATE rl_req SET status='cancelled' WHERE visitor=? AND contact=? AND status='pending'").run(v, c.id);
+    db.prepare("UPDATE rl_prom SET status='batal' WHERE visitor=? AND contact=? AND status NOT IN ('kept','broken','batal')").run(v, c.id);
+    db.prepare("UPDATE rl_loans SET status='dihapus' WHERE visitor=? AND contact=? AND status='aktif'").run(v, c.id);
+    setThread(v, c.id, 'neutral', null, null, at); lifeEvt(v, c.id, dd, 'meninggal', `Meninggal dunia pada usia ${c.age} tahun.`); mem(v, c.id, 'death', 'Meninggal dunia.', at, 5);
+    CM.notify(v, `rl-death-${c.id}`, 'rl_msg', 'Kabar duka', `${c.name} meninggal dunia.`, at);
+    for (const o of db.prepare("SELECT * FROM rl_contacts WHERE visitor=? AND alive IS NOT 0 AND (cat='family' OR close>=60) AND id<>?").all(v, c.id)) { bump(v, o, { mood: -12 }, at); lifeEvt(v, o.id, dd, 'duka', `Berduka atas wafatnya ${c.name}.`); }
+    if (c.cat !== 'family') return;
+    // pewarisan: 15% untuk biaya pemakaman; sisanya dibagi rata pemain + keluarga yang masih hidup
+    const estate = Math.floor(c.bal * 0.85 / 1000) * 1000, heirs = other.length + 1, share = Math.floor(estate / heirs / 1000) * 1000;
+    if (share < 1000) { lifeEvt(v, c.id, dd, 'warisan', 'Tidak ada harta yang bisa diwariskan.'); return; }
+    for (const o of other) db.prepare('UPDATE rl_contacts SET bal=bal+? WHERE visitor=? AND id=?').run(share, v, o.id);
+    db.prepare('UPDATE rl_contacts SET bal=0 WHERE visitor=? AND id=?').run(v, c.id);
+    // aset non-kas: sebagian bagian pemain berupa emas pusaka (0,05 g, nilai acuan Rp1,42 jt/g) lewat grant server → portofolio emas klien
+    const grams = share >= 2_000_000 ? Math.floor(share * 0.3 / GOLD_REF / 0.05) * 0.05 : 0, goldVal = Math.round(grams * GOLD_REF), cash = share - goldVal;
+    const r = cash >= 1000 ? creditIn(p, { amount: cash, idem: `rl-inh-${c.id}`, kind: 'transfer', label: `Warisan dari ${c.name}`, account: 'cash', day: dd, sec: 9 * 3600 }) : {};
+    if (r.error) { lifeEvt(v, c.id, dd, 'warisan', `Warisan ${fmtRp(share)} belum bisa dicairkan.`); return; }
+    if (grams > 0) CM.addGrant(v, 'heir_gold', { grams: Math.round(grams * 100) / 100, value: goldVal, from: c.name }, `rl-inh-gold-${c.id}`, null);
+    lifeEvt(v, c.id, dd, 'warisan', `Warisan ${fmtRp(share)} dibagi ke ${heirs} ahli waris (termasuk kamu)${grams > 0 ? `: tunai ${fmtRp(cash)} + emas pusaka ${Math.round(grams * 100) / 100} gram` : ''}.`);
+    CM.notify(v, `rl-inh-${c.id}`, 'rl_msg', 'Warisan diterima', `Kamu menerima warisan ${fmtRp(share)} dari ${c.name}.`, at + 3600);
+  }
+  function lifeBirth(p, clk, from, span) {
+    const v = p.visitor, mom = db.prepare("SELECT * FROM rl_contacts WHERE visitor=? AND kind='ibu' AND alive IS NOT 0").get(v); if (!mom || mom.age < 20 || mom.age > 41) return;
+    const sibs = db.prepare("SELECT COUNT(*) AS n FROM rl_contacts WHERE visitor=? AND kind='adik'").get(v).n, n = db.prepare('SELECT COUNT(*) AS n FROM rl_contacts WHERE visitor=?').get(v).n; if (sibs >= 2 || n >= 60) return;
+    if (hf(v, 'birth', from, span) >= 0.05 * span / 360) return;
+    const bd = from + 1 + Math.floor(hf(v, 'bday', from) * span), at = (bd + WARM) * DAY + 6 * 3600, last = String(mom.name).split(/\s+/).slice(-1)[0];
+    const id = mkContact(v, n + 1, { name: FIRST[Math.floor(hf(v, 'bn', n) * FIRST.length)] + ' ' + last, cat: 'family', age: 0, job: 'Bayi', income: 0, trust: 60, close: 40, kind: 'adik' }, at);
+    db.prepare('UPDATE rl_contacts SET born_day=? WHERE visitor=? AND id=?').run(bd, v, id);
+    const ins = db.prepare('INSERT OR IGNORE INTO rl_edges (visitor, a, b, type) VALUES (?,?,?,?)');
+    for (const f of db.prepare("SELECT id FROM rl_contacts WHERE visitor=? AND cat='family' AND id<>?").all(v, id)) ins.run(v, f.id, id, 'keluarga');
+    lifeEvt(v, id, bd, 'lahir', `Lahir sebagai anak dari ${mom.name}.`); lifeEvt(v, mom.id, bd, 'melahirkan', 'Melahirkan anak baru.');
+    CM.notify(v, `rl-birth-${id}`, 'rl_msg', 'Kabar bahagia', `Keluargamu bertambah: ${db.prepare('SELECT name FROM rl_contacts WHERE visitor=? AND id=?').get(v, id).name} lahir.`, at);
+  }
   function tick(p, clk) {
     const v = p.visitor; let st = db.prepare('SELECT * FROM rl_state WHERE visitor=?').get(v);
     if (!st) { db.prepare('INSERT INTO rl_state (visitor) VALUES (?)').run(v); st = db.prepare('SELECT * FROM rl_state WHERE visitor=?').get(v); }
     if (!st.seeded) { seed(p, clk); db.prepare('UPDATE rl_state SET seeded=1, last_day=? WHERE visitor=?').run(clk.day - 1, v); st.last_day = clk.day - 1; }
-    dynamicContacts(p, clk); resolveAsks(p, clk); expireIncoming(p, clk);
+    dynamicContacts(p, clk); schoolContacts(p, clk); lifeCatch(p, clk); resolveAsks(p, clk); expireIncoming(p, clk);
     const today = clk.day; if (st.last_day < today) {
       const from = Math.max(st.last_day + 1, today - MAX_CATCHUP + 1);
       for (let d = from; d <= today; d++) dayStep(p, d, clk);
@@ -217,7 +336,7 @@ module.exports = function mountRelation(app, H, F, CM, SL) {
   }
   function dayStep(p, d, clk) {
     const v = p.visitor, dayStart = (d + WARM) * DAY, contacts = db.prepare('SELECT * FROM rl_contacts WHERE visitor=? ORDER BY id').all(v); let sent = 0;
-    for (const c0 of contacts) { const c = fresh(v, c0.id);
+    for (const c0 of contacts) { const c = fresh(v, c0.id); if (c.alive === 0) continue;
       // keuangan NPC sederhana: pemasukan harian − pengeluaran, kadang kejutan (memicu kebutuhan bantuan)
       const inc = c.income / 30, spend = inc * (0.8 + 0.35 * hf(c.id, d, 'sp')); let bal = Math.max(0, c.bal + inc - spend), need = parse(c.need);
       if (hf(v, c.id, d, 'shock') < 0.025 && !need) { const amt = Math.round(c.income * (0.25 + hf(c.id, d, 'sa') * 0.6) / 10_000) * 10_000; bal = Math.max(0, bal - amt * 0.6); need = { type: c.age < 19 ? 'sekolah' : T(['darurat', 'transport', 'kebutuhan', 'bagi_biaya'], hf(c.id, d, 'st')), amt: Math.max(50_000, amt), day: d }; }
@@ -226,7 +345,7 @@ module.exports = function mountRelation(app, H, F, CM, SL) {
     // pinjaman: NPC membayar / meminta tunda; pengingat utang pemain
     for (const L of db.prepare("SELECT * FROM rl_loans WHERE visitor=? AND status='aktif'").all(v)) { const c = fresh(v, L.contact); if (!c) continue; const at = dayStart + 9 * 3600 + Math.floor(hf(L.id, d, 'h') * 6 * 3600); loanDay(p, L, c, d, at); }
     // otonomi NPC: pesan baru dengan cooldown + batas harian
-    const order = contacts.map(c => c.id).sort((a, b) => hf(v, a, d, 'ord') - hf(v, b, d, 'ord'));
+    const order = contacts.filter(c => fresh(v, c.id).alive !== 0 && fresh(v, c.id).age >= 6).map(c => c.id).sort((a, b) => hf(v, a, d, 'ord') - hf(v, b, d, 'ord'));
     for (const id of order) { if (sent >= DAILY_CAP) break; const c = fresh(v, id), at = dayStart + 7 * 3600 + Math.floor(hf(c.id, d, 'at') * 14 * 3600); if (at - c.last_npc_abs < 3 * DAY && c.last_npc_abs) continue;
       const p0 = 0.1 * P(c).talk * (0.4 + c.close / 100 * 0.9) * ({ stranger: .3, family: 1.2, estranged: .15 }[c.cat] || 1) * (c.trust < 15 ? 0.5 : 1);
       const first = d === clk0(p) && !c.last_npc_abs && c.cat === 'family' && c.kind === 'ibu';
@@ -348,7 +467,7 @@ module.exports = function mountRelation(app, H, F, CM, SL) {
   // ————————————————————————— tampilan —————————————————————————
   const unreadOf = (v, cid, abs) => db.prepare("SELECT COUNT(*) AS n FROM rl_msgs WHERE visitor=? AND contact=? AND who='npc' AND abs<=? AND id>COALESCE((SELECT MAX(id) FROM rl_msgs WHERE visitor=? AND contact=? AND who='me'),0)").get(v, cid, abs, v, cid).n;
   const contactOut = (v, c, abs) => { const av = avail(c, abs), last = db.prepare('SELECT who, text, abs FROM rl_msgs WHERE visitor=? AND contact=? AND abs<=? ORDER BY id DESC LIMIT 1').get(v, c.id, abs), th = thread(v, c.id);
-    return { id: c.id, name: c.name, cat: c.cat, catLabel: CATS[c.cat] || c.cat, age: c.age, job: c.job, pers: c.pers, persLabel: P(c).label, trust: Math.round(c.trust), close: Math.round(c.close), mood: Math.round(c.mood), finance: band(c), avail: av.ok ? { ok: true } : { ok: false, why: av.why }, unread: unreadOf(v, c.id, abs), last: last || null, state: th.state, stateLabel: STATE_LABEL[th.state] || th.state, nInt: c.n_int, kind: c.kind }; };
+    return { id: c.id, name: c.name, cat: c.cat, catLabel: CATS[c.cat] || c.cat, age: c.age, school: String(c.kind || '').startsWith('sekolah:') ? c.kind.slice(8) : null, job: c.job, pers: c.pers, persLabel: P(c).label, trust: Math.round(c.trust), close: Math.round(c.close), mood: Math.round(c.mood), finance: band(c), avail: av.ok ? { ok: true } : { ok: false, why: av.why }, unread: unreadOf(v, c.id, abs), last: last || null, state: th.state, stateLabel: STATE_LABEL[th.state] || th.state, nInt: c.n_int, kind: c.kind, alive: c.alive !== 0, diedDay: c.died_day ?? null, ...lifeState(c, abs) }; };
   const reqOut = r => ({ id: r.id, contact: r.contact, dir: r.dir, type: r.type, typeLabel: REQ_TYPES[r.type] || (r.type === 'help' ? 'Bantuan non-finansial' : r.type === 'tunda' ? 'Minta tunda pembayaran' : r.type), amount: r.amount, reason: r.reason, urgency: r.urgency, dueAbs: r.due_abs, status: r.status, statusLabel: REQ_STATUS[r.status] || r.status, loan: r.loan, tx: r.tx, ext: r.ext, meta: parse(r.meta, {}) });
   const loanOut = (L, abs) => { const day = dayOf(abs), c = db.prepare('SELECT name FROM rl_contacts WHERE visitor=? AND id=?').get(L.visitor, L.contact); const nextK = [...Array(L.installments).keys()].map(i => i + 1).find(k => instDue(L, k) >= day && Math.round(L.total * k / L.installments) > L.paid); return { id: L.id, contact: L.contact, name: c?.name, dir: L.dir, principal: L.principal, total: L.total, interest: L.interest, paid: L.paid, remaining: remaining(L), dueDay: L.due_day, installments: L.installments, nextDue: nextK ? instDue(L, nextK) : null, nextAmount: nextK ? Math.max(0, Math.round(L.total * nextK / L.installments) - L.paid) : 0, status: L.status, overdue: L.status === 'aktif' && expectedPaid(L, day - 1) > L.paid, note: L.note }; };
   app.get('/api/rel/overview', wrap(({ v, clk }) => {
@@ -362,7 +481,8 @@ module.exports = function mountRelation(app, H, F, CM, SL) {
     const c = contactOf(v, req.params.id), abs = clk.abs, mems = db.prepare('SELECT kind, text, abs, w FROM rl_mem WHERE visitor=? AND contact=? ORDER BY w DESC, id DESC LIMIT 8').all(v, c.id).sort((a, b) => b.abs - a.abs);
     const edges = db.prepare('SELECT * FROM rl_edges WHERE visitor=? AND (a=? OR b=?)').all(v, c.id, c.id).map(e => { const o = e.a === c.id ? e.b : e.a, n = db.prepare('SELECT id, name, cat FROM rl_contacts WHERE visitor=? AND id=?').get(v, o); return { id: o, name: n?.name, type: e.type }; }).filter(e => e.name);
     const loans = db.prepare("SELECT * FROM rl_loans WHERE visitor=? AND contact=? ORDER BY created_day DESC LIMIT 10").all(v, c.id).map(L => loanOut(L, abs)), xf = db.prepare('SELECT kind, amount, abs, note, dir, tx FROM rl_xfer WHERE visitor=? AND contact=? ORDER BY abs DESC LIMIT 10').all(v, c.id);
-    return { ok: true, contact: { ...contactOut(v, c, abs), interests: parse(c.interests, []), goal: c.goal, metDay: c.met_day, rep: Math.round(c.rep) }, memories: mems, links: edges, loans, transfers: xf, timeline: db.prepare("SELECT kind, text, abs FROM rl_mem WHERE visitor=? AND contact=? AND abs<=? ORDER BY id DESC LIMIT 12").all(v, c.id, abs) };
+    const life = db.prepare('SELECT day, kind, text FROM rl_life WHERE visitor=? AND contact=? AND day<=? ORDER BY day DESC, id DESC LIMIT 25').all(v, c.id, dayOf(abs));
+    return { ok: true, life, contact: { ...contactOut(v, c, abs), interests: parse(c.interests, []), goal: c.goal, metDay: c.met_day, rep: Math.round(c.rep) }, memories: mems, links: edges, loans, transfers: xf, timeline: db.prepare("SELECT kind, text, abs FROM rl_mem WHERE visitor=? AND contact=? AND abs<=? ORDER BY id DESC LIMIT 12").all(v, c.id, abs) };
   }));
 
   // ————————————————————————— chat —————————————————————————
@@ -387,14 +507,15 @@ module.exports = function mountRelation(app, H, F, CM, SL) {
     const typing = !!db.prepare('SELECT 1 FROM rl_msgs WHERE visitor=? AND contact=? AND who=\'npc\' AND abs>? LIMIT 1').get(v, c.id, abs), cx = currentCtx(v, c.id);
     const pendReq = db.prepare("SELECT * FROM rl_req WHERE visitor=? AND contact=? AND status='pending' AND created_abs<=? ORDER BY created_abs DESC LIMIT 3").all(v, c.id, abs).map(reqOut);
     const loans = db.prepare("SELECT * FROM rl_loans WHERE visitor=? AND contact=? AND status='aktif'").all(v, c.id).map(L => loanOut(L, abs));
-    const quick = typing ? [] : (CTX_OPTS[cx.ctx] || OPEN_OPTS).map(([k, l]) => ({ k, l }));
+    const quick = typing || c.alive === 0 ? [] : (CTX_OPTS[cx.ctx] || OPEN_OPTS).map(([k, l]) => ({ k, l }));
     return { ok: true, contact: contactOut(v, c, abs), messages: msgs, typing, quick, ctx: cx.ctx, state: cx.state, stateLabel: STATE_LABEL[cx.state], requests: pendReq, loans, help: Object.entries(HELP).map(([k, h]) => ({ k, label: h.label, min: h.min, cost: h.cost })) };
   }));
-  const FREE = [[/terima kasih|makasih|thanks|thx/i, 'thanks'], [/maaf|sorry/i, 'maaf'], [/transfer|kirim uang|sudah (aku )?bayar/i, 'transfer'], [/pinjam|utang|hutang|bantu(an)? uang|butuh uang/i, 'uang'], [/kabar|apa kabar|gimana/i, 'kabar'], [/ketemu|makan|nongkrong|jalan/i, 'ajak'], [/belajar|ujian|tugas/i, 'belajar'], [/halo|hai|hi\b|selamat|assalam/i, 'sapa']];
+  const LEGACY_INTENT = new Set(['thanks', 'maaf', 'transfer', 'uang', 'kabar', 'ajak', 'belajar', 'sapa']); // intent yang dijawab kasus free_* lama
+  const TOPIC_OF_KEY = { sapa: 'sapa', balas_sapa: 'sapa', kabar: 'kabar', ajak_ketemu: 'ajak', ajak_belajar: 'belajar', ajak_kerja: 'ajak' };
   const SUGGEST = ['Halo, apa kabar? Lagi sibuk apa?', 'Maaf kalau ada yang kurang berkenan, bisa kita bicarakan baik-baik?', 'Terima kasih sudah mau mendengarkan.'];
   const noteQuick = (v, c, abs, key, gain = true) => { // hitung interaksi + tambahan kedekatan terbatas per hari
     db.prepare('UPDATE rl_contacts SET n_int=n_int+1, last_me_abs=? WHERE visitor=? AND id=?').run(Math.round(abs), v, c.id); const gk = `gain:${c.id}:${dayOf(abs)}`, g = evGet(v, gk)?.n || 0; if (gain && g < 3) { evSet(v, gk, abs, g + 1); return true; } return false; };
-  function respond(p, v, c, key, text, abs, b) {
+  function respond(p, v, c, key, text, abs, b, D = null) {
     const pn = String(p.profile.name || '').split(/\s+/)[0] || 'kamu', hr = (abs % DAY) / 3600, tod = hr < 11 ? 'pagi' : hr < 15 ? 'siang' : hr < 18 ? 'sore' : 'malam', h = hf(c.id, abs, key), cx = currentCtx(v, c.id), A = avail(c, abs);
     const out = [], me = fresh(v, c.id); let eff = { trust: 0, close: 0, mood: 0 }, state = null, ctxNext = null, ref = null, prom = null;
     const grow = noteQuick(v, c, abs, key, !['maaf_tidak', 'tolak_sopan', 'tegas'].includes(key));
@@ -427,6 +548,21 @@ module.exports = function mountRelation(app, H, F, CM, SL) {
       case 'beri_jarak': out.push('Oke. Kita bicara lagi nanti ya.'); state = 'neutral'; eff = { mood: 1 }; break;
       case 'ingat_janji': { const pr = db.prepare("SELECT * FROM rl_prom WHERE visitor=? AND contact=? AND status='aktif' ORDER BY due_day LIMIT 1").get(v, c.id); out.push(pr ? `Iya, aku ingat: ${pr.text}. Sampai ketemu di hari ke-${pr.due_day + 1}.` : 'Janji apa ya? Sepertinya belum ada yang kita catat.'); break; }
       case 'bahas_masalah': { const bad2 = c.trust < 35 || c.mood < 45 || cx.state === 'conflict'; out.push(bad2 ? 'Iya, sebenarnya ada yang mengganjal. Aku hargai kamu mau membahasnya.' : 'Rasanya tidak ada masalah yang belum beres di antara kita.'); if (bad2) { eff = { trust: 1.2, mood: 3 }; state = 'negotiation'; ctxNext = 'konflik'; } break; }
+      case 'dlg': { // DIA-001: intent pesan bebas
+        const sch = String(c.kind || '').startsWith('sekolah:') ? c.kind.slice(8) : null, nm = c.name, goal = c.goal || 'urusan sehari-hari';
+        const jobS = c.job === 'Pelajar' ? `Aku masih pelajar${sch ? ' di ' + sch : ''}.` : c.job ? `Aku bekerja sebagai ${c.job}.` : 'Aku belum punya pekerjaan tetap.';
+        const x = D?.place || 'tempat itu', label = DI.TOPIC_LABEL[D?.topic] || 'itu', it = D?.intent;
+        if (it === 'kenal') { out.push(say(c, 'kenal', h, { p: pn, intro: `Namaku ${nm}${c.age != null ? `, umurku ${c.age} tahun` : ''}. ${jobS}` })); eff = { close: grow ? 0.8 : 0 }; state = 'friendly'; }
+        else if (it === 'kerja') { out.push(say(c, 'kerja', h, { job: jobS })); eff = { close: grow ? 0.3 : 0 }; }
+        else if (it === 'arah') out.push(say(c, 'arah', h, { x }));
+        else if (it === 'harga') { const ws = String(D.place || '').split(' ').filter(w => w.length >= 3), hit = ws.length && LC.ITEMS.find(i => i.price > 0 && ws.some(w => new RegExp('\\b' + w + '\\b', 'i').test(i.name))), mer = hit && LC.MERCHANTS.find(m => m.id === hit.merchant);
+          out.push(hit ? say(c, 'harga_tahu', h, { item: hit.name, price: fmtRp(hit.price), shop: mer ? mer.name : 'toko terdekat' }) : say(c, 'harga', h, { x })); } // hanya harga yang benar-benar ada di katalog; selain itu tidak tahu
+        else if (it === 'pribadi') out.push(say(c, 'pribadi', h));
+        else if (it === 'pamit') out.push(say(c, 'pamit', h));
+        else if (it === 'lost') out.push(say(c, 'lost', h));
+        else if (it === 'follow') { const t = D.topic; out.push(t === 'sapa' || t === 'kabar' ? say(c, t === 'sapa' ? 'kabar_reply' : 'follow_kabar', h, { goal }) : t === 'kenal' ? say(c, 'follow_kenal', h, { nm }) : t === 'kerja' ? say(c, 'follow_kerja', h) : t === 'arah' || t === 'harga' ? say(c, 'follow_unk', h, { label }) : t === 'pribadi' ? say(c, 'follow_pribadi', h) : say(c, 'follow_misc', h)); eff = { close: grow ? 0.2 : 0 }; }
+        else out.push(say(c, 'unknown', h)); // unknown: tidak mengarang
+        break; }
       case 'free_thanks': out.push(say(c, 'thanks', h)); eff = { close: grow ? 0.6 : 0 }; state = 'friendly'; break;
       case 'free_maaf': { const hasIssue = cx.state === 'conflict' || c.trust < 35; if (hasIssue) return respond(p, v, c, 'minta_maaf', text, abs, b); out.push('Tidak apa-apa, santai saja.'); break; }
       case 'free_transfer': { const x = db.prepare("SELECT 1 FROM rl_xfer WHERE visitor=? AND contact=? AND dir='out' AND abs>=?").get(v, c.id, abs - 3 * DAY); out.push(x ? 'Iya, transfermu sudah tercatat di sistem. Terima kasih!' : 'Aku belum melihat transfer yang tercatat. Kalau memang mau mengirim, pakai tombol Transfer supaya tercatat resmi ya.'); break; }
@@ -440,27 +576,30 @@ module.exports = function mountRelation(app, H, F, CM, SL) {
     return { out, eff, state, ctxNext, ref, prom };
   }
   app.post('/api/rel/chat/:id/send', guard(wrap(({ p, v, clk, req }) => {
-    const b = req.body || {}, c = contactOf(v, req.params.id), abs = clk.abs; thread(v, c.id);
+    const b = req.body || {}, c = contactOf(v, req.params.id), abs = clk.abs; thread(v, c.id); if (c.alive === 0) bad(`${c.name} sudah meninggal dunia.`);
     if (b.idem) { if (!idemOk(b.idem)) bad('Kunci tidak valid.'); if (db.prepare('SELECT 1 FROM rl_msgs WHERE visitor=? AND contact=? AND idem=?').get(v, c.id, b.idem)) return { ok: true, duplicate: true }; }
     if (db.prepare("SELECT 1 FROM rl_msgs WHERE visitor=? AND contact=? AND who='npc' AND abs>? LIMIT 1").get(v, c.id, abs)) bad(`${c.name} masih mengetik balasan. Tunggu sebentar.`);
-    const cx = currentCtx(v, c.id), allowed = (CTX_OPTS[cx.ctx] || OPEN_OPTS).map(x => x[0]); let key, shown, text = '';
+    const cx = currentCtx(v, c.id), allowed = (CTX_OPTS[cx.ctx] || OPEN_OPTS).map(x => x[0]); let key, shown, text = '', D = null;
     if (typeof b.quick === 'string' && b.quick) { if (!allowed.includes(b.quick)) bad('Pilihan balasan tidak tersedia pada percakapan ini.'); key = b.quick; shown = (CTX_OPTS[cx.ctx] || OPEN_OPTS).find(x => x[0] === key)[1]; if (key === 'tawar_kecil') shown = `Bagaimana kalau ${fmtRp(intIn(b.amount, 1, MAX_XFER) || 0)}?`; }
-    else { text = str(b.text, MAX_MSG); if (text.length < 2) bad('Tulis pesan minimal 2 karakter.'); if (BAD.test(text) || THREAT.test(text) || HARASS.test(text)) { const e = new Error(); e.user = 'Pesan mengandung kata kasar, ancaman, atau pelecehan dan tidak dikirim. Coba kalimat yang lebih sopan.'; e.code = 422; e.extra = SUGGEST; throw e; } key = 'free_' + ((FREE.find(([re]) => re.test(text)) || [0, 'x'])[1]); shown = text; }
+    else { text = str(b.text, MAX_MSG); if (text.length < 2) bad('Tulis pesan minimal 2 karakter.'); if (BAD.test(text) || THREAT.test(text) || HARASS.test(text)) { const e = new Error(); e.user = 'Pesan mengandung kata kasar, ancaman, atau pelecehan dan tidak dikirim. Coba kalimat yang lebih sopan.'; e.code = 422; e.extra = SUGGEST; throw e; } const tp = evGet(v, `topic:${c.id}`); D = DI.detect(text, { lastTopic: tp ? DI.topicName(tp.n) : null, topicAbs: tp ? tp.abs : null, abs }); key = LEGACY_INTENT.has(D.intent) ? 'free_' + D.intent : 'dlg'; shown = text; }
     const my = { whenAbs: abs }; addMsg(v, c.id, 'me', shown, abs, 'text', null, b.idem || null);
-    const r = respond(p, v, c, key, text, abs, b); const at = replyAt(c, abs); r.out.forEach((s, i) => addMsg(v, c.id, 'npc', s, at + i * 20, 'text'));
+    const r = respond(p, v, c, key, text, abs, b, D);
+    { const a0 = avail(c, abs), h0 = hf(c.id, abs, key); // sibuk → balasan tertunda memberi tahu alasannya; ganti topik diakui
+      if (r.out.length && D && D.intent !== 'pamit') { if (!a0.ok && c.alive !== 0) r.out[0] = say(c, 'busy_late', h0, { why: a0.why }) + ' ' + r.out[0]; else if (D.changed) r.out[0] = say(c, 'topic_change', h0) + ' ' + r.out[0]; }
+      const tpc = D ? D.topic : TOPIC_OF_KEY[key]; if (tpc) evSet(v, `topic:${c.id}`, abs, DI.topicCode(tpc)); } const at = replyAt(c, abs); r.out.forEach((s, i) => addMsg(v, c.id, 'npc', s, at + i * 20, 'text'));
     const cc = fresh(v, c.id); bump(v, cc, r.eff, abs); db.prepare('UPDATE rl_contacts SET last_npc_abs=MAX(last_npc_abs, ?) WHERE visitor=? AND id=?').run(Math.round(at), v, c.id);
     setThread(v, c.id, r.state || cx.state || 'neutral', r.ctxNext || null, r.ctxNext ? JSON.stringify(r.ref || cx.ref || {}) : null, at);
     if (r.prom) { const pid = rid('pm'); db.prepare("INSERT INTO rl_prom (id, visitor, contact, text, due_day, status, created_abs, loan) VALUES (?,?,?,?,?,?,?,?)").run(pid, v, c.id, r.prom.text, clk.day + r.prom.days, 'aktif', abs, r.prom.loan || null); }
     return { ok: true, state: r.state, eff: { trust: Math.round(r.eff.trust || 0), close: Math.round(r.eff.close || 0) } };
   })));
   // jawaban kaku saat sistem balasan bebas terbatas: sampaikan jelas ke pemain
-  app.get('/api/rel/info', (req, res) => res.json({ ok: true, note: 'Balasan NPC dibuat dari templat dan aturan (kepribadian, hubungan, riwayat, jadwal), bukan pemahaman bahasa alami penuh. Pesan bebas dikenali lewat kata kunci sederhana.', personalities: Object.fromEntries(PKEYS.map(k => [k, PERS[k].label])), cats: CATS, reqTypes: REQ_TYPES }));
+  app.get('/api/rel/info', (req, res) => res.json({ ok: true, note: 'Balasan NPC dibuat dari templat dan aturan (kepribadian, hubungan, riwayat, jadwal), bukan pemahaman bahasa alami penuh. Pesan bebas dikenali sebagai intent (sapaan, perkenalan, kabar, arah, pekerjaan, harga, dst.) lewat aturan kata kunci deterministik; topik terakhir diingat 3 jam game; hal yang tidak diketahui NPC dijawab tidak tahu, bukan dikarang.', personalities: Object.fromEntries(PKEYS.map(k => [k, PERS[k].label])), cats: CATS, reqTypes: REQ_TYPES }));
 
   // ————————————————————————— transfer antarindividu (lewat ledger Keuangan) —————————————————————————
   const KINDS = { hadiah: 'Hadiah', bantuan: 'Bantuan', pinjaman: 'Pinjaman', bayar_utang: 'Pembayaran utang', bagi_biaya: 'Berbagi biaya' };
   app.post('/api/rel/transfer', guard(wrap(({ p, v, clk, req }) => {
     const b = req.body || {}; if (!idemOk(b.idem)) bad('Kunci transaksi tidak valid.'); const dup = findIdem(v, b.idem); if (dup) return { ...dup, duplicate: true };
-    const c = contactOf(v, b.contact), amount = intIn(b.amount, 1000, MAX_XFER); if (amount == null) bad(`Nominal transfer Rp 1.000 – ${fmtRp(MAX_XFER)}.`); const kind = KINDS[b.kind] ? b.kind : null; if (!kind) bad('Pilih jenis: hadiah, bantuan, pinjaman, pembayaran utang, atau bagi biaya.');
+    const c = contactOf(v, b.contact); if (c.alive === 0) bad(`${c.name} sudah meninggal dunia.`); const amount = intIn(b.amount, 1000, MAX_XFER); if (amount == null) bad(`Nominal transfer Rp 1.000 – ${fmtRp(MAX_XFER)}.`); const kind = KINDS[b.kind] ? b.kind : null; if (!kind) bad('Pilih jenis: hadiah, bantuan, pinjaman, pembayaran utang, atau bagi biaya.');
     if (c.cat === 'estranged' && kind === 'pinjaman') bad('Hubungan sedang renggang; pinjaman tidak dapat dibuat sekarang.');
     const today = db.prepare("SELECT COALESCE(SUM(amount),0) AS s FROM rl_xfer WHERE visitor=? AND day=? AND dir='out'").get(v, clk.day).s; if (today + amount > MAX_DAY) bad(`Melebihi batas transfer harian ke kontak (${fmtRp(MAX_DAY)}).`);
     let loan = null, rq = null; const note = str(b.note, 80);
@@ -497,7 +636,7 @@ module.exports = function mountRelation(app, H, F, CM, SL) {
   }));
   app.post('/api/rel/ask', guard(wrap(({ p, v, clk, req }) => {
     const b = req.body || {}; if (!idemOk(b.idem)) bad('Kunci tidak valid.'); const dup = db.prepare("SELECT id FROM rl_req WHERE visitor=? AND meta LIKE ?").get(v, `%"idem":"${b.idem}"%`); if (dup) return { ok: true, duplicate: true, request: reqOut(db.prepare('SELECT * FROM rl_req WHERE id=?').get(dup.id)) };
-    const c = contactOf(v, b.contact), type = REQ_TYPES[b.type] && b.type !== 'bayar_utang' ? b.type : null; if (!type) bad('Pilih jenis permintaan.'); const amount = intIn(b.amount, 10_000, 5_000_000); if (amount == null) bad('Nominal bantuan Rp 10.000 – Rp 5.000.000.'); const mode = b.mode === 'pinjam' ? 'pinjam' : 'bantuan', reason = str(b.reason, 120); if (reason.length < 4) bad('Tulis alasan (min. 4 karakter).');
+    const c = contactOf(v, b.contact); if (c.alive === 0) bad(`${c.name} sudah meninggal dunia.`); const type = REQ_TYPES[b.type] && b.type !== 'bayar_utang' ? b.type : null; if (!type) bad('Pilih jenis permintaan.'); const amount = intIn(b.amount, 10_000, 5_000_000); if (amount == null) bad('Nominal bantuan Rp 10.000 – Rp 5.000.000.'); const mode = b.mode === 'pinjam' ? 'pinjam' : 'bantuan', reason = str(b.reason, 120); if (reason.length < 4) bad('Tulis alasan (min. 4 karakter).');
     if (db.prepare("SELECT 1 FROM rl_req WHERE visitor=? AND contact=? AND dir='out' AND status='pending'").get(v, c.id)) bad(`Permintaanmu ke ${c.name} masih menunggu jawaban.`);
     if (!cooled(v, `ask:${c.id}`, clk.abs, 3)) bad('Tunggu beberapa hari sebelum meminta bantuan lagi kepada kontak yang sama.');
     const meta = { mode, idem: b.idem, recv: b.recv && b.recv !== 'cash' ? String(b.recv) : 'cash' };
@@ -514,7 +653,7 @@ module.exports = function mountRelation(app, H, F, CM, SL) {
   app.get('/api/rel/help/:id', wrap(({ p, v, clk, req }) => { const c = contactOf(v, req.params.id); return { ok: true, options: Object.entries(HELP).map(([k, h]) => ({ k, label: h.label, min: h.min, cost: h.cost, ...helpOdds(p, c, k, clk.abs) })) }; }));
   app.post('/api/rel/help', guard(wrap(({ p, v, clk, req }) => {
     const b = req.body || {}; if (!idemOk(b.idem)) bad('Kunci tidak valid.'); const dup = findIdem(v, 'rlh:' + b.idem); if (dup) return { ...dup, duplicate: true };
-    const c = contactOf(v, b.contact), k = HELP[b.kind] ? b.kind : null; if (!k) bad('Pilih jenis bantuan.'); const h = HELP[k], odds = helpOdds(p, c, k, clk.abs); if (!odds.ok) bad(`${c.name} ${odds.why} saat ini. Coba lagi nanti.`);
+    const c = contactOf(v, b.contact); if (c.alive === 0) bad(`${c.name} sudah meninggal dunia.`); const k = HELP[b.kind] ? b.kind : null; if (!k) bad('Pilih jenis bantuan.'); const h = HELP[k], odds = helpOdds(p, c, k, clk.abs); if (!odds.ok) bad(`${c.name} ${odds.why} saat ini. Coba lagi nanti.`);
     let rq = null; if (b.request) { rq = db.prepare("SELECT * FROM rl_req WHERE id=? AND visitor=? AND contact=? AND dir='in' AND status='pending' AND type='help'").get(String(b.request), v, c.id); if (!rq) bad('Permintaan tidak ditemukan atau sudah ditanggapi.', 404); }
     let out; const fee = h.cost; let t = null;
     if (fee > 0) { const src = X.fundSrc(v, b.method === 'cash' || !b.method ? 'cash' : 'saldo', b.source); if (src.error) bad(src.error); if (src.type === 'acct') { const pe = checkPin(v, b.pin); if (pe) bad(pe); } const err = debitSource(p, src, fee, clk, src.kind); if (err) bad(err); t = addTx(v, { idem: 'rlh:' + b.idem, kind: 'transfer', status: 'berhasil', amount: -fee, method: src.type === 'cash' ? 'cash' : 'transfer', src: src.type === 'cash' ? 'cash' : src.acct.id, label: `Biaya ${h.label.toLowerCase()} untuk ${c.name}`, day: clk.day, sec: clk.sec }); applyDebit(p, src, fee, clk, src.kind, 'transfer', `Biaya ${h.label.toLowerCase()}`, t); }

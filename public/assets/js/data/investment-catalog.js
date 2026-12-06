@@ -23,17 +23,17 @@ export const INDEX_FUNDS = [
 export const GOLD = { id: 'EMAS', name: 'Emas batangan digital (gram)', startPrice: 1_420_000, buybackRatio: 0.925, minGram: 0.01, storageFeeYear: 0.0, risk: 'Rendah–Sedang' };
 
 export const LAND_PLOTS = [
-  { id: 'TNH-PCT', location: 'Pacitan, Jawa Timur',  area: 200, pricePerM2: 450_000,   growthYear: 0.06, pbbRate: 0.001, sellDays: [30, 75], zone: 'Pesisir, dekat jalur lintas selatan' },
-  { id: 'TNH-MLG', location: 'Malang, Jawa Timur',   area: 120, pricePerM2: 2_400_000, growthYear: 0.08, pbbRate: 0.002, sellDays: [20, 55], zone: 'Dekat kampus' },
-  { id: 'TNH-SLM', location: 'Sleman, DIY',          area: 150, pricePerM2: 3_100_000, growthYear: 0.09, pbbRate: 0.002, sellDays: [20, 50], zone: 'Kawasan berkembang' },
-  { id: 'TNH-BKS', location: 'Bekasi, Jawa Barat',   area: 100, pricePerM2: 6_500_000, growthYear: 0.07, pbbRate: 0.003, sellDays: [15, 45], zone: 'Dekat kawasan industri' },
+  { id: 'TNH-PCT', location: 'Tanjung Asri, Pesisir Timur',  area: 200, pricePerM2: 450_000,   growthYear: 0.06, pbbRate: 0.001, sellDays: [30, 75], zone: 'Pesisir, dekat jalur lintas selatan' },
+  { id: 'TNH-MLG', location: 'Arunika, Pesisir Timur',   area: 120, pricePerM2: 2_400_000, growthYear: 0.08, pbbRate: 0.002, sellDays: [20, 55], zone: 'Dekat kampus' },
+  { id: 'TNH-SLM', location: 'Sidomulyo, Tanah Lestari',          area: 150, pricePerM2: 3_100_000, growthYear: 0.09, pbbRate: 0.002, sellDays: [20, 50], zone: 'Kawasan berkembang' },
+  { id: 'TNH-BKS', location: 'Giri Kencana, Giri Barat',   area: 100, pricePerM2: 6_500_000, growthYear: 0.07, pbbRate: 0.003, sellDays: [15, 45], zone: 'Dekat kawasan industri' },
 ];
 export const LAND_COSTS = { buyTax: 0.05, notary: 0.01, sellTax: 0.025, sellFee: 0.01 };
 
 export const RENTAL_PROPERTIES = [
-  { id: 'PRP-KOS', name: 'Kos 6 kamar', location: 'Sleman, DIY', price: 780_000_000, rentPerUnit: 1_300_000, units: 6, baseOccupancy: 0.82, maintYear: 0.012, mgmtFee: 0.08, growthYear: 0.06, sellDays: [30, 90] },
-  { id: 'PRP-RKO', name: 'Ruko 2 lantai', location: 'Malang, Jawa Timur', price: 1_250_000_000, rentPerUnit: 7_500_000, units: 1, baseOccupancy: 0.75, maintYear: 0.01, mgmtFee: 0.05, growthYear: 0.05, sellDays: [45, 120] },
-  { id: 'PRP-KTR', name: 'Kontrakan 3 pintu', location: 'Pacitan, Jawa Timur', price: 320_000_000, rentPerUnit: 850_000, units: 3, baseOccupancy: 0.78, maintYear: 0.015, mgmtFee: 0.0, growthYear: 0.05, sellDays: [30, 90] },
+  { id: 'PRP-KOS', name: 'Kos 6 kamar', location: 'Sidomulyo, Tanah Lestari', price: 780_000_000, rentPerUnit: 1_300_000, units: 6, baseOccupancy: 0.82, maintYear: 0.012, mgmtFee: 0.08, growthYear: 0.06, sellDays: [30, 90] },
+  { id: 'PRP-RKO', name: 'Ruko 2 lantai', location: 'Arunika, Pesisir Timur', price: 1_250_000_000, rentPerUnit: 7_500_000, units: 1, baseOccupancy: 0.75, maintYear: 0.01, mgmtFee: 0.05, growthYear: 0.05, sellDays: [45, 120] },
+  { id: 'PRP-KTR', name: 'Kontrakan 3 pintu', location: 'Tanjung Asri, Pesisir Timur', price: 320_000_000, rentPerUnit: 850_000, units: 3, baseOccupancy: 0.78, maintYear: 0.015, mgmtFee: 0.0, growthYear: 0.05, sellDays: [30, 90] },
 ];
 
 export const BONDS = [

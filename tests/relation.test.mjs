@@ -23,7 +23,7 @@ const bank = async () => (await call('GET', '/api/fin/state')).accounts[0];
 let C = clk(D0, 10), BANK, FAM, EXPECT;
 
 await t('persiapan: profil, PIN, rekening', async () => {
-  assert.ok((await call('POST', '/api/profile', { name: 'Uji Sosial', birthDate: '2019-09-01', family: 'menengah', city: 'Pacitan', gameDay: 0 })).ok);
+  assert.ok((await call('POST', '/api/profile', { name: 'Uji Sosial', birthDate: '2019-09-01', family: 'menengah', city: 'Tanjung Asri', gameDay: 0 })).ok);
   assert.ok((await call('PUT', '/api/game', { game: game(C, CASH) })).ok);
   assert.ok((await call('POST', '/api/fin/pin', { pin: PIN })).ok);
   { const o = await call('POST', '/api/fin/open', { idem: idem(), kind: 'bank', provider: 'bnr', initial: 4_000_000, pin: PIN, clock: C }); assert.ok(o.ok, o.error); }
@@ -153,7 +153,7 @@ await t('janji: dicatat, ditepati menaikkan reputasi; dilanggar menurunkan keper
   if (has2) { const far = clk(c3.day + 12, 12); await sync(far); const o2 = await ov(far); assert.ok(o2.reputation.broken >= 1, 'janji lewat tanggal tercatat dilanggar');  C2 = far; }
 });
 await t('bantuan non-finansial: waktu, biaya, peluang ditampilkan; tidak otomatis berhasil; ketersediaan NPC', async () => {
-  C2 = clk(C2.day + 1, 3); await sync(C2); const f = (await ov(C2)).contacts.find(c => c.cat === 'family'), night = await call('GET', `/api/rel/help/${f.id}?${q(C2)}`);
+  C2 = clk(C2.day + 1, 3); await sync(C2); let o3 = await ov(C2); if (!o3.contacts) { console.log('  (jam mundur dari balasan terjadwal:', o3.error, '→ maju sehari)'); C2 = clk(C2.day + 1, 3); await sync(C2); o3 = await ov(C2); } const f = o3.contacts.find(c => c.cat === 'family'), night = await call('GET', `/api/rel/help/${f.id}?${q(C2)}`);
   assert.ok(night.options.every(o => !o.ok && /tidur/.test(o.why)), 'tengah malam NPC tidak tersedia');
   assert.equal((await call('POST', '/api/rel/help', { clock: C2, idem: idem(), contact: f.id, kind: 'saran' })).status, 400);
   C2 = clk(C2.day, 19); await sync(C2); const ho = await call('GET', `/api/rel/help/${f.id}?${q(C2)}`); const opt = ho.options.find(o => o.k === 'saran'); assert.ok(opt.min === 30 && opt.chance > 0 && opt.chance < 1, 'peluang tampil, tidak pasti');

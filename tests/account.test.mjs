@@ -90,10 +90,10 @@ try {
 
   // 8) Karakter ganda / tab lama: POST kedua tanpa replace ditolak; save milik karakter lama ditolak setelah karakter baru
   const D = await mk(); await D.pg.goto(base); await create(D.pg, 'Dua Tab'); const idD = Object.keys(DBS).find(k => DBS[k].profile?.name === 'Dua Tab'); await Q(D.pg, E => E.forceSave()); const oldChar = DBS[idD].charId;
-  const dup = await D.pg.evaluate(async id => { const r = await fetch('/api/profile', { method: 'POST', headers: { 'content-type': 'application/json', 'x-visitor-id': id }, body: JSON.stringify({ name: 'Penimpa', birthDate: '2019-09-01', city: 'Pacitan', family: 'menengah' }) }); return { s: r.status, j: await r.json() }; }, idD);
+  const dup = await D.pg.evaluate(async id => { const r = await fetch('/api/profile', { method: 'POST', headers: { 'content-type': 'application/json', 'x-visitor-id': id }, body: JSON.stringify({ name: 'Penimpa', birthDate: '2019-09-01', city: 'Tanjung Asri', family: 'menengah' }) }); return { s: r.status, j: await r.json() }; }, idD);
   assert.equal(dup.s, 409); assert.equal(dup.j.code, 'exists'); assert.equal(DBS[idD].profile.name, 'Dua Tab'); assert.equal(DBS[idD].charId, oldChar);
   ok('POST /api/profile ke akun yang sudah punya karakter → 409, dunia tidak terhapus');
-  await D.pg.evaluate(async id => { await fetch('/api/profile', { method: 'POST', headers: { 'content-type': 'application/json', 'x-visitor-id': id }, body: JSON.stringify({ name: 'Karakter Dua', birthDate: '2019-09-01', city: 'Pacitan', family: 'menengah', replace: true }) }); }, idD);
+  await D.pg.evaluate(async id => { await fetch('/api/profile', { method: 'POST', headers: { 'content-type': 'application/json', 'x-visitor-id': id }, body: JSON.stringify({ name: 'Karakter Dua', birthDate: '2019-09-01', city: 'Tanjung Asri', family: 'menengah', replace: true }) }); }, idD);
   assert.notEqual(DBS[idD].charId, oldChar); assert.equal(DBS[idD].game, null);
   await Q(D.pg, E => { E.S.player.balance += 1; return E.forceSave(); }); await D.pg.waitForTimeout(500);
   const st = await Q(D.pg, E => ({ status: E.sync.status, stale: E.isStale(), err: E.sync.error })); assert.equal(st.status, 'stale'); assert.ok(st.stale); assert.match(st.err, /karakter lain/); assert.equal(DBS[idD].game, null, 'save tab lama tidak menimpa dunia karakter baru');

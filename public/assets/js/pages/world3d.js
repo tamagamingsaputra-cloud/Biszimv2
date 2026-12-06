@@ -7,11 +7,12 @@ import * as SH from '../engine/shop.js';
 import { NEEDS } from '../data/needs-rules.js';
 import { mountShell } from '../ui/shell.js';
 import { createWorld, webglOk, PRESETS } from '../world3d/world.js';
+import { lookFor, roleForJob, residentContact, lookOfContact, moodExpr } from '../world3d/look.js';
 import { REGIONS, REGION_IDS } from '../world3d/regions.js';
 import { BUILDINGS, BY_ID, T, W, D, isOpen, REGION } from '../world3d/city.js';
-import { SERVICES, hasService, npcPrep, npcContact } from '../world3d/services.js';
+import { SERVICES, hasService, npcPrep, npcContact, isKnownResident, loadResidentContacts } from '../world3d/services.js';
 import { createBubbles } from '../world3d/bubbles.js';
-import { buildingObject, npcObject } from '../world3d/objects3d.js';
+import { buildingObject, npcObject, strangerObject } from '../world3d/objects3d.js';
 import { IC, ic, esc, sheet, closeSheet, CAT_COLOR, CAT_ICON } from '../world3d/ui3d.js';
 
 await mountShell('world3d', 'Kampung 3D');
@@ -37,10 +38,20 @@ if (!webglOk()) {
   <nav class="k-card k-nav" aria-label="Navigasi 3D"><button data-n="peta">${ic('pin')}<span class="t">Peta</span></button><button data-n="ponsel">${ic('phone')}<span class="t">Ponsel</span></button><button data-n="bisnis">${ic('briefcase')}<span class="t">Bisnis</span></button><button data-n="sosial">${ic('people')}<span class="t">Sosial</span></button><button data-n="tas">${ic('box')}<span class="t">Tas</span></button><button data-n="menu">${ic('grid2d')}<span class="t">Menu</span></button></nav>${qs.has('debug') ? '<pre class="k-dbg" id="dbg"></pre>' : ''}`;
   const $ = s => root.querySelector(s), cv = $('#cv'), lblHost = $('#lbls');
   let nearest = null, openB = null;
-  let lastRain = -1, wx = E.weatherNow(); // cuaca saat ini (C4): kecepatan jalan, suara hujan, efek hujan, label HUD
+  let lastRain = -1, lastTraf = -1, lastHome = null, wx = E.weatherNow(); // cuaca saat ini (C4): kecepatan jalan, suara hujan, efek hujan, label HUD
   E.settleTravel(); // perjalanan yang sudah selesai (mis. selama di 2D) → tiba dulu sebelum dunia dibangun
-  const world = createWorld(cv, { region: E.regionNow(), homeRegion: E.homeRegion(), quality: qs.get('q') || (matchMedia('(max-width:700px)').matches ? 'medium' : 'high'), hourFn: hourNow, startPos: E.worldState().pos, speedFn: () => E.NE.ST.speedFactor(E.S.life) * wx.effects.speed, onNoRoute: () => toast('Tidak ada jalan ke sana. Coba ketuk tempat lain.'), onNpc: n => showNpc(n),
+  const world = createWorld(cv, { look: lookFor({ gender: (E.P || {}).gender, age: E.ageYears?.() ?? 25 }), region: E.regionNow(), homeRegion: E.homeRegion(), quality: qs.get('q') || (matchMedia('(max-width:700px)').matches ? 'medium' : 'high'), hourFn: hourNow, moveGate: () => E.moveBlockedReason(), onBlocked: r => toast(r), startPos: E.worldState().pos, speedFn: () => E.NE.ST.speedFactor(E.S.life) * wx.effects.speed, onNoRoute: () => toast('Tidak ada jalan ke sana. Coba ketuk tempat lain.'), onNpc: n => showNpc(n),
     onBuilding: (b, arrived) => { if (arrived) showBuilding(b); else toast(`Menuju ${b.name}…`); }, onFrame: f => frameHud(f) });
+  // ——— rupa SEMUA karakter: pemain berseragam pekerjaan saat shift + ekspresi dari mood; warga dikenal mengikuti pekerjaan/umur/mood kontaknya ———
+  const jobTitleNow = () => { const j = E.S.career?.job ? E.jobById(E.S.career.job.jobId) : null, g = E.S.career?.gigToday ? E.jobById(E.S.career.gigToday) : null; return (E.S.life?.activity?.kind === 'kerja' ? (g || j)?.title : null) || null; };
+  const syncPlayerLook = () => { try { const role = roleForJob(jobTitleNow()), nv = E.NE.value; world.setPlayerLook(jobTitleNow() ? role : 'warga'); world.setPlayerExpr(moodExpr(nv('mood'), nv('stress'))); } catch { /* tampilan saja */ } };
+  let contacts = []; const applyResidents = () => world.setResidentLooks(seed => { const c = residentContact(seed, contacts); return c ? { ...lookOfContact(c), expr: moodExpr(c.mood) } : null; });
+  const refreshContacts = async () => { contacts = await loadResidentContacts(); if (contacts.length) applyResidents(); };
+  // kendaraan milik pemain (parkir di rumah) & ternak/peliharaan (halaman Pusat Tani) dari state Core; dibangun ulang hanya bila berubah
+  let fixSig = ''; const syncFixtures = () => { try { const reg = world.region, veh = reg === E.homeRegion() ? (E.vehicles().owned || []).map(v => v.type) : [], hd = (E.S.farm?.herds || []).map(h => [h.sp, h.count]), sig = JSON.stringify([reg, veh, hd]); if (sig === fixSig) return; fixSig = sig; world.setParked(veh.map(id => ({ id }))); world.setHerds(hd.map(([sp, count]) => ({ sp, count }))); } catch { /* dekorasi saja */ } };
+  syncFixtures(); const fixT = setInterval(syncFixtures, 3000);
+  syncPlayerLook(); refreshContacts(); const lookT = setInterval(syncPlayerLook, 2500), contactT = setInterval(refreshContacts, 90000);
+  addEventListener('pagehide', () => { clearInterval(lookT); clearInterval(contactT); clearInterval(fixT); });
   const nav = (k) => { root.querySelectorAll('.k-nav button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.n === k))); };
   let toastT = 0; const rt = $('#route'); function toast(t) { rt.textContent = t; rt.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => rt.hidden = true, 1800); }
 
@@ -63,12 +74,12 @@ if (!webglOk()) {
   let frames = 0, lastNear = '';
   // perjalanan antarwilayah: adegan 3D bus; kemajuan = jam game (Core). Tiba → peta wilayah tujuan dibangun ulang, karakter di terminal.
   function arrive(rid) {
-    closeSheets(); bub.close(); world.enterRegion(rid, { home: E.homeRegion(), at: 'terminal' }); buildLabels(); buildBase(); root.classList.remove('k-trip'); lastNear = ''; nearest = null;
+    closeSheets(); bub.close(); world.enterRegion(rid, { home: E.homeRegion(), at: 'terminal' }); lastTraf = -1; buildLabels(); buildBase(); root.classList.remove('k-trip'); lastNear = ''; nearest = null;
     world.setWeather(wx); toast(`Tiba di ${E.regionInfo(rid).wilayah} — ${E.regionInfo(rid).name}`); statusHud();
   }
   function syncTravel() {
     const ts = E.travelState();
-    if (ts && !world.trip.on) { closeSheets(); bub.close(); world.startTrip(ts.from, ts.to, ts.pct); root.classList.add('k-trip'); }
+    if (ts && !world.trip.on) { closeSheets(); bub.close(); world.startTrip(ts.from, ts.to, ts.pct, ts.mode || 'bus'); root.classList.add('k-trip'); }
     if (ts) { world.setTripProgress(ts.pct); if (ts.done) { const to = E.settleTravel(); if (to) arrive(to); return false; }
       rt.textContent = `Perjalanan ke ${E.regionInfo(ts.to).wilayah} — ${Math.round(ts.pct * 100)}% · sisa ${Math.ceil(ts.leftSec / 60)} menit`; rt.hidden = false; clearTimeout(toastT); return true; }
     if (world.trip.on) arrive(E.regionNow()); return false;
@@ -85,10 +96,12 @@ if (!webglOk()) {
     if (frames % 4 === 0) drawMini(); if (frames % 10 === 0) statusHud(); const dbg = $('#dbg'); if (dbg && frames % 20 === 0) dbg.textContent = JSON.stringify(world.stats(), null, 1);
   }
   let notifN = 0;
+
   function statusHud() {
+    { const hr = E.homeRegion(); if (lastHome == null) lastHome = hr; else if (hr !== lastHome && E.regionNow() === REGION.id && !E.travelState()) { lastHome = hr; closeSheets(); bub.close(); world.enterRegion(REGION.id, { home: hr, at: 'home' }); buildLabels(); buildBase(); lastNear = ''; nearest = null; world.setWeather(wx); toast('Kamu pindah rumah — peta diperbarui.'); } } // pindah hunian (Poin 10): bangunan rumah aktif berpindah wilayah
     const h = hourNow(), age = Math.floor(E.ageYears?.() ?? 0), job = E.S.career?.job, jt = job ? (E.jobById?.(job.jobId || job.id)?.title || job.title || 'Bekerja') : 'Belum bekerja';
     $('#p-name').textContent = E.S.player.name; $('#p-sub').textContent = `${ageLabel(age)} · ${age} th · ${REGION.wilayah}`; $('#p-job').textContent = (nearest ? 'Di ' + nearest.name : 'Di jalan ' + REGION.name) + ' · ' + jt;
-    $('#v-money').textContent = rp(E.S.player.balance); $('#v-time').textContent = CAL.fmtHM(E.secOfDay()); wx = E.weatherNow(); if (wx.intensity !== lastRain) { lastRain = wx.intensity; world.audio.setRain?.(wx.intensity); world.setWeather(wx); } root.classList.toggle('k-rainy', wx.rain); $('#v-part').textContent = partOf(h) + ' · ' + wx.label + (E.S.settings.paused ? ' · jeda' : ''); $('#i-time').innerHTML = (h < 6 || h >= 18) ? IC.moon : IC.sun;
+    $('#v-money').textContent = rp(E.S.player.balance); $('#v-time').textContent = CAL.fmtHM(E.secOfDay()); { const tr = E.trafficNow(), k = Math.round(tr.idx * 10); if (k !== lastTraf) { lastTraf = k; world.setTraffic(tr.idx); } } wx = E.weatherNow(); if (wx.intensity !== lastRain) { lastRain = wx.intensity; world.audio.setRain?.(wx.intensity); world.setWeather(wx); } root.classList.toggle('k-rainy', wx.rain); $('#v-part').textContent = partOf(h) + ' · ' + wx.label + ' · lalu lintas ' + E.trafficNow().label + (E.S.settings.paused ? ' · jeda' : ''); $('#i-time').innerHTML = (h < 6 || h >= 18) ? IC.moon : IC.sun;
     const b = $('#bell-n'); b.hidden = !notifN; b.textContent = notifN > 9 ? '9+' : notifN;
   }
   const refreshNotifs = async () => { try { const r = await SH.notifs(); if (r?.ok) notifN = r.unread || 0; } catch { /* offline: abaikan */ } }; refreshNotifs(); setInterval(refreshNotifs, 30000);
@@ -97,7 +110,7 @@ if (!webglOk()) {
   const dist = b => Math.round(Math.hypot(b.door.x - world.player.position.x, b.door.z - world.player.position.z) * 10);
   function openService(b) {
     const S = SERVICES[b.id]; openB = b;
-    const ctx = { toast, refresh: () => paint(), res: r => { toast(r.ok ? r.msg || 'Selesai.' : r.error || 'Gagal.'); paint(); } };
+    const ctx = { toast, goTo: id => { closeSheet(root); world.goBuilding(id); }, refresh: () => paint(), res: r => { toast(r.ok ? r.msg || 'Selesai.' : r.error || 'Gagal.'); paint(); } };
     let el; const paint = () => { const body = el.querySelector('.k-svc'); const y = el.scrollTop; body.innerHTML = S.html(); el.scrollTop = y; statusHud(); };
     el = sheet(root, `<div class="k-sh">${ic(S.icon)}<div><h3>${esc(S.title)}</h3><p><span class="k-tag">Layanan 3D</span></p>${(() => { const a = E.addressOfBuilding(b.id); return a ? `<p class="k-note" style="margin:2px 0 0"><small>${esc(a.text)}</small></p>` : ''; })()}</div></div><div class="k-svc"></div>${b.actions?.[0] ? `<a class="k-note" href="${esc(b.actions[0].href)}" style="display:block">Butuh tampilan lengkap? Buka versi 2D (data sama).</a>` : ''}`);
     const host = el.querySelector('.k-svc'); S.bind(host, ctx);
@@ -115,7 +128,7 @@ if (!webglOk()) {
   const bub = createBubbles(root, world, { toast });
   const closeSheets = () => root.querySelectorAll('.k-sheet').forEach(e => e._close ? e._close() : e.remove());
   const octx = { toast, refresh: () => {}, res: r => toast(r.ok ? r.msg || 'Selesai.' : r.error || 'Gagal.') };
-  const deps = { ctx: octx, toast, isOpen: b => isOpen(b, hourNow()),
+  const deps = { ctx: octx, toast, goTo: id => { bub.close(); world.goBuilding(id); }, nearest: k => BUILDINGS.filter(b => b.door && !b.soon && b.id !== 'home').map(b => ({ id: b.id, name: b.name, dist: dist(b) })).sort((x, y) => x.dist - y.dist).slice(0, k), isOpen: b => isOpen(b, hourNow()),
     openPanel: b => { bub.close(); openBuilding(b); }, openService: id => { bub.close(); openService({ id }); },
     openNpc: async (n, view) => { bub.close(); try { if (await npcPrep(n, view)) openService({ id: 'social' }); else toast('Belum ada kontak untuk warga ini.'); } catch { toast('Koneksi gagal. Coba lagi.'); } } };
   async function pick(get, opt) {
@@ -128,6 +141,8 @@ if (!webglOk()) {
     bub.open({ title: o.title, subtitle: o.subtitle, anchor: () => ({ x: dr.x, y: 1.5, z: dr.z }), options: () => E.objectOptions(get()), onPick: opt => pick(get, opt) });
   }
   async function showNpc(n) {
+    if (!isKnownResident(n.seed)) { closeSheets(); const a0 = world.actors.peds.find(p => p.seed === n.seed), g0 = () => strangerObject(n, deps), o0 = g0();
+      return bub.open({ title: o0.title, subtitle: o0.subtitle, anchor: () => { const q = a0?.mesh?.position || world.player.position; return { x: q.x, y: 1.9, z: q.z }; }, options: () => E.objectOptions(g0()), onPick: opt => pick(g0, opt) }); }
     let c = null; try { c = await npcContact(n); } catch { return toast('Koneksi gagal. Coba lagi.'); }
     if (!c) return toast('Belum ada kontak untuk warga ini.');
     closeSheets(); const a = world.actors.peds.find(p => p.seed === n.seed), get = () => npcObject(n, c, deps), o = get();

@@ -5,10 +5,10 @@ const IDENT = createRequire(import.meta.url)('../server/identity-rules.cjs');
 const pub = path.join(path.dirname(fileURLToPath(import.meta.url)), '../public'), req = createRequire(import.meta.url);
 let chromium; try { chromium = req('playwright').chromium; } catch { try { chromium = req(execSync('npm root -g').toString().trim() + '/playwright').chromium; } catch { console.log('DILEWATI: Playwright tidak tersedia'); process.exit(0); } }
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
-const PST = { ok: true, charId: 'c1', game: null, edu: { highest: 'Tidak ada', status: 'not-enrolled', wallet: 0, bills: [], reports: [], history: [] }, family: { menengah: { label: 'Menengah', allowance: 0 } }, profile: { name: 'Tes Warga', nickname: 'Tes', seed: 7, birthDate: '2019-07-14', gender: 'L', city: 'Pacitan', province: 'Jawa Timur', family: 'menengah' } }; // "server" stub: PATCH memakai aturan server asli
+const PST = { ok: true, charId: 'c1', game: null, edu: { highest: 'Tidak ada', status: 'not-enrolled', wallet: 0, bills: [], reports: [], history: [] }, family: { menengah: { label: 'Menengah', allowance: 0 } }, profile: { name: 'Tes Warga', nickname: 'Tes', seed: 7, birthDate: '2019-07-14', gender: 'L', city: 'Tanjung Asri', province: 'Pesisir Timur', family: 'menengah' } }; // "server" stub: PATCH memakai aturan server asli
 const srv = http.createServer((q, s) => { const u = decodeURIComponent(q.url.split('?')[0]);
   if (u.startsWith('/api/')) { s.setHeader('content-type', 'application/json'); const J = o => s.end(JSON.stringify(o));
-    const ST = PST;  const _unused = { ok: true, charId: 'c1', game: null, edu: { highest: 'Tidak ada', status: 'not-enrolled', wallet: 0, bills: [], reports: [], history: [] }, family: { menengah: { label: 'Menengah', allowance: 0 } }, profile: { name: 'Tes Warga', nickname: 'Tes', seed: 7, birthDate: '2019-07-14', gender: 'L', city: 'Pacitan', province: 'Jawa Timur', family: 'menengah' } };
+    const ST = PST;  const _unused = { ok: true, charId: 'c1', game: null, edu: { highest: 'Tidak ada', status: 'not-enrolled', wallet: 0, bills: [], reports: [], history: [] }, family: { menengah: { label: 'Menengah', allowance: 0 } }, profile: { name: 'Tes Warga', nickname: 'Tes', seed: 7, birthDate: '2019-07-14', gender: 'L', city: 'Tanjung Asri', province: 'Pesisir Timur', family: 'menengah' } };
     if (u === '/api/state' || u === '/api/edu/advance') return J(ST);
     if (u === '/api/shop/grants') return J({ ok: true, grants: [] });
     if (u === '/api/shop/summary') return J({ ok: true, arrived: [], ready: [], inDelivery: [], processing: [] });
@@ -22,7 +22,7 @@ let n = 0; const ok = m => { n++; console.log('ok', m); };
 try {
   await pg.goto(`http://localhost:${port}/index.html?visitor=qa3`); await pg.waitForSelector('#profile [data-contact]', { timeout: 30000 });
   const t0 = await pg.evaluate(() => document.querySelector('#profile').innerText);
-  assert.ok(/Alamat di dunia game/.test(t0) && /Jl\. Kenanga No\. 1/.test(t0) && /Pacitan/.test(t0) && /Nomor HP game/.test(t0) && /@bizsim\.test/.test(t0), t0.slice(0, 400)); ok('profil 2D: alamat dunia game (kota dari biodata) + kontak fiktif tampil');
+  assert.ok(/Alamat di dunia game/.test(t0) && /Jl\. Kenanga No\. 1/.test(t0) && /Tanjung Asri/.test(t0) && /Nomor HP game/.test(t0) && /@bizsim\.test/.test(t0), t0.slice(0, 400)); ok('profil 2D: alamat dunia game (kota dari biodata) + kontak fiktif tampil');
   const before = await pg.inputValue('#profile [name=phone]');
   await pg.fill('#profile [name=phone]', '081234567890'); await pg.click('#profile [data-contact] button'); await pg.waitForSelector('.toast.error');
   const E1 = await pg.evaluate(async () => { const E = await import('/assets/js/engine/core.js'); return E.contactNow(); }); assert.equal(E1.phone, before); ok('nomor asli/format salah ditolak, data tidak berubah');

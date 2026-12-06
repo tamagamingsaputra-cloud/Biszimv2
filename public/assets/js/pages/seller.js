@@ -4,6 +4,7 @@ import * as F from '../engine/finance.js';
 import * as S from '../engine/seller.js';
 import * as SH from '../engine/shop.js';
 import { mountShell } from '../ui/shell.js';
+import { addrFieldsHtml, bindAddr, defaultAddrText } from '../ui/gameaddr.js';
 import { productArt } from '../ui/product-art.js';
 import { rp, rpShort, icon, esc, $, $$, toast, empty, openDialog, barChart } from '../ui/ui.js';
 
@@ -45,7 +46,7 @@ function shopForm(sh) {
     <label class="field"><span>Nama toko</span><input class="input" name="name" maxlength="40" value="${esc(s.name || '')}" required></label>
     <label class="field"><span>Kategori utama</span><select class="input" name="cat">${opts(ME.categories, s.cat)}</select></label>
     <label class="field"><span>Kota</span><select class="input" name="city">${opts(ME.cities, s.city, c => [c, c])}</select></label>
-    <label class="field"><span>Alamat toko</span><input class="input" name="address" maxlength="120" value="${esc(s.address || '')}" required></label></div>
+    ${addrFieldsHtml(s.city || ME.cities[0], s.address && !s.legacyAddress ? s.address : defaultAddrText(s.city || ME.cities[0], E.addressNow?.()))}${s.legacyAddress ? '<small class="subtle">Alamat toko lama bukan format game — simpan ulang.</small>' : ''}</div>
     <label class="field"><span>Deskripsi toko</span><textarea class="input" name="descr" rows="2" maxlength="300" style="height:auto;padding:8px 10px">${esc(s.descr || '')}</textarea></label>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))"><label class="field"><span>Logo toko (PNG/JPEG/WebP)</span><input class="input" type="file" name="logo" accept="image/png,image/jpeg,image/webp" style="padding-top:6px"></label>
     <label class="field"><span>Pencairan hasil penjualan</span><select class="input" name="payout"><option value="cash" ${(s.payout || 'cash') === 'cash' ? 'selected' : ''}>Uang tunai</option>${ME.accounts.map(a => `<option value="${a.id}" ${s.payout === a.id ? 'selected' : ''}>${esc(a.label)}</option>`).join('')}</select></label></div>
@@ -60,7 +61,7 @@ function viewOpen() {
   const el = $('#body');
   if (!ME.canOpen) { el.innerHTML = `<div class="msg warn">${icon('lock')}<span>Pembuka toko minimal berusia ${ME.minAge} tahun. Karaktermu belum memenuhi syarat.</span></div>`; return; }
   el.innerHTML = `<div class="panel"><div class="panel-h"><h2>Buka tokomu</h2></div><div class="panel-b">${shopForm(null)}<p class="subtle sm" style="margin-top:10px">Komisi marketplace: ${ME.markets.map(m => `${esc(m.name)} ${(m.commission * 100).toFixed(1).replace('.0', '')}%`).join(' · ')}.</p></div></div>`;
-  $('#shop-form').addEventListener('submit', e => { e.preventDefault(); submitShop(e.target, true); });
+  bindAddr($('#shop-form')); $('#shop-form').addEventListener('submit', e => { e.preventDefault(); submitShop(e.target, true); });
 }
 
 // ——— dasbor ———

@@ -15,12 +15,12 @@ const game = (day, h, cash, extra = {}) => ({ charId: 'c', createdAt: 1, clock: 
 const D = 6840 + 3, V = 'mp2-a', PIN = '482915', S = 'shopindo', L = 'lazamall', T = 'tokomart', B = 'belanjaplus';
 const g = (m, path, c) => call(V, 'GET', `/api/mp/${m}/${path}${path.includes('?') ? '&' : '?'}day=${c.day}&sec=${c.sec}`);
 const p = (m, path, body, c) => call(V, 'POST', `/api/mp/${m}/${path}`, { clock: c, ...body });
-const reg = { name: 'Uji Belanja', username: 'ujibelanja', email: 'uji@contoh.id', phone: '081234567890', password: 'rahasia123', address: 'Jl. Merdeka No. 10', city: 'Pacitan', province: 'Jawa Timur' };
+const reg = { name: 'Uji Belanja', username: 'ujibelanja', email: 'uji@bizsim.test', phone: '0000-1234-5678', password: 'rahasia123', address: 'Jl. Kenanga No. 10', city: 'Tanjung Asri', province: 'Pesisir Timur' };
 const sync = async (c, cash) => call(V, 'PUT', '/api/game', { game: game(c.day, c.sec / 3600, cash, { shopSeq: (await call(V, 'GET', '/api/shop/grants?after=0')).shopSeq, finSeq: (await call(V, 'GET', '/api/fin/state')).finSeq }) });
 let C = clk(D, 10);
 
 await t('persiapan', async () => {
-  assert.ok((await call(V, 'POST', '/api/profile', { name: 'Uji Dua', birthDate: '2019-09-01', family: 'menengah', city: 'Pacitan', gameDay: 0 })).ok);
+  assert.ok((await call(V, 'POST', '/api/profile', { name: 'Uji Dua', birthDate: '2019-09-01', family: 'menengah', city: 'Tanjung Asri', gameDay: 0 })).ok);
   assert.ok((await call(V, 'PUT', '/api/game', { game: game(D, 10, 5_000_000) })).ok);
   assert.ok((await call(V, 'POST', '/api/fin/pin', { pin: PIN })).ok);
   assert.ok((await call(V, 'POST', '/api/fin/open', { idem: idem(), kind: 'bank', provider: 'bnr', initial: 4_500_000, pin: PIN, clock: C })).ok);
@@ -89,7 +89,7 @@ await t('P6: sebelum buka toko, fitur seller ditolak (404 sl-noshop); usia diper
   assert.equal((await sg('products', SC)).status, 404);
 });
 await t('P6: buka toko — validasi nama/kategori/kota/alamat/logo, sukses, edit', async () => {
-  const ok = { name: 'Toko Uji Jaya', descr: 'Toko camilan', cat: 'makanan', city: 'Pacitan', address: 'Jl. Pasar No. 5', payout: bank.id };
+  const ok = { name: 'Toko Uji Jaya', descr: 'Toko camilan', cat: 'makanan', city: 'Tanjung Asri', address: 'Jl. Kenanga No. 5', payout: bank.id };
   for (const bad of [{ name: 'ab' }, { cat: 'xx' }, { city: 'Atlantis' }, { address: 'x' }, { logo: 'data:text/html;base64,AAAA' }, { logo: 'data:image/png;base64,' + 'A'.repeat(200000) }, { payout: 'bukan-rekening' }]) { const r = await sp('shop', { ...ok, ...bad }, SC); assert.equal(r.ok, false, JSON.stringify(bad).slice(0, 60)); }
   const r = await sp('shop', { ...ok, logo: 'data:image/png;base64,iVBORw0KGgo=' }, SC); assert.ok(r.ok, r.error); assert.equal(r.shop.name, 'Toko Uji Jaya'); assert.equal(r.shop.payout, bank.id);
   const e = await sp('shop', { descr: 'Camilan dan minuman' }, SC); assert.ok(e.ok); assert.equal(e.shop.descr, 'Camilan dan minuman'); assert.equal(e.shop.name, 'Toko Uji Jaya');
@@ -262,7 +262,9 @@ await t('P8: retur sisi penjual — pembeli NPC mengajukan; penjual setuju/tolak
   const { o, c } = any, rep0 = (await sg('dashboard', c)).rep; assert.equal(o.ret.stage, 'diajukan'); assert.equal((await sp('return/' + o.id + '/reject', { note: 'x' }, c)).ok, false, 'alasan penolakan wajib');
   const ap = await sp('return/' + o.id + '/approve', {}, c); assert.ok(ap.ok, ap.error); assert.equal((await sp('return/' + o.id + '/approve', {}, c)).ok, false, 'sekali tanggap');
   const b0 = await bankBal(); const later = clk(c.day + 8, 12); await sync(later, 5_000_000); const o2 = (await sg('order/' + o.id, later)).order; assert.equal(o2.status, 'refund'); assert.equal(o2.paid, 0, 'pesanan refund tidak dicairkan ke penjual (pesanan lain boleh cair)'); void b0;
-  assert.ok((await sg('dashboard', later)).rep <= rep0 + 1, 'reputasi tidak naik karena refund');
+  // Reputasi hanya boleh naik oleh pesanan LAIN yang selesai di jendela waktu itu (+0,6/pesanan, ulasan ≤ +0,8): refund sendiri tidak menambah.
+  const nDone = async cc => ((await sg('orders?status=selesai', cc)).orders || []).length, extra = Math.max(0, (await nDone(later)) - (await nDone(c)));
+  assert.ok((await sg('dashboard', later)).rep <= rep0 + 1 + extra * 1.4, `reputasi tidak naik karena refund (extra pesanan selesai: ${extra})`);
 });
 
 srv.kill(); console.log(n + ' tes market2 lulus');

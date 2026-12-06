@@ -5,10 +5,10 @@ globalThis.window = { addEventListener() {} }; globalThis.document = { addEventL
 globalThis.location = { hostname: 'localhost', search: '', port: '8000', protocol: 'http:' };
 globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) });
 const ROOT = new URL('../', import.meta.url).pathname, req = createRequire(import.meta.url);
-const RG = await import(ROOT + 'public/assets/js/world3d/regions.js'), C = await import(ROOT + 'public/assets/js/world3d/city.js'), AD = await import(ROOT + 'public/assets/js/engine/address.js');
+const GC = await import(ROOT + 'public/assets/js/data/gamecities.js'); const RG = await import(ROOT + 'public/assets/js/world3d/regions.js'), C = await import(ROOT + 'public/assets/js/world3d/city.js'), AD = await import(ROOT + 'public/assets/js/engine/address.js');
 const cat = req('../server/life-catalog.cjs');
 let n = 0; const t = (name, fn) => { try { fn(); n++; console.log('ok', name); } catch (e) { console.log('GAGAL', name, '\n  ', e.message); process.exitCode = 1; } };
-const P = { city: 'Pacitan', province: 'Jawa Timur' }, IDS = RG.REGION_IDS;
+const P = { city: 'Tanjung Asri', province: 'Pesisir Timur' }, IDS = RG.REGION_IDS;
 
 t('tiga wilayah final: Pedesaan, Perkotaan, Metropolitan — masing-masing peta, tema, jalan & kode sendiri', () => {
   assert.deepEqual(IDS, ['pedesaan', 'perkotaan', 'metropolitan']);
@@ -38,10 +38,10 @@ t('rumah hanya di wilayah tempat tinggal; di wilayah lain jadi penginapan TIDAK 
   for (const id of ['perkotaan', 'metropolitan']) { C.setRegion(id, 'pedesaan'); const h = C.BY_ID.home; assert.ok(h.away && h.soon && /Pedesaan/.test(h.soon) && h.actions.length === 0 && /Penginapan/.test(h.name), id); }
   C.setRegion('perkotaan', 'perkotaan'); assert.ok(!C.BY_ID.home.away); C.setRegion('pedesaan', 'pedesaan');
 });
-t('biodata → wilayah asal: semua kota pilihan terpetakan (desa: Pacitan; metropolitan: Surabaya/Bandung/Jakarta)', () => {
+t('biodata → wilayah asal: semua kota pilihan terpetakan (desa: Tanjung Asri; metropolitan: Bandar Nusa/Giri Kencana/Jakarta)', () => {
   const src = fs.readFileSync(ROOT + 'public/assets/js/ui/onboarding.js', 'utf8'), cities = [...src.slice(src.indexOf('export const CITIES'), src.indexOf('export const ASPIRATIONS')).matchAll(/\['([^']+)', '/g)].map(m => m[1]);
   assert.equal(cities.length, 8); for (const c of cities) assert.ok(IDS.includes(RG.regionOfCity(c)), c);
-  assert.equal(RG.regionOfCity('Pacitan'), 'pedesaan'); for (const c of ['Surabaya', 'Bandung', 'Jakarta Selatan']) assert.equal(RG.regionOfCity(c), 'metropolitan'); for (const c of ['Malang', 'Sleman', 'Yogyakarta', 'Semarang']) assert.equal(RG.regionOfCity(c), 'perkotaan');
+  assert.equal(RG.regionOfCity('Tanjung Asri'), 'pedesaan'); for (const c of ['Bandar Nusa', 'Giri Kencana', 'Adiwangsa']) assert.equal(RG.regionOfCity(c), 'metropolitan'); for (const c of ['Arunika', 'Sidomulyo', 'Mahardika', 'Pelita Raya']) assert.equal(RG.regionOfCity(c), 'perkotaan');
   assert.equal(RG.regionOfCity('Antah Berantah'), 'pedesaan'); assert.equal(RG.regionOfCity(undefined), 'pedesaan');
 });
 // ——— alamat berjenjang ———
@@ -58,11 +58,11 @@ t('ID lokasi unik di SELURUH dunia (3 wilayah) dan (jalan,nomor) unik per wilaya
 t('resolve lintas wilayah: ID → alamat yang sama; ID asing → null; kota/provinsi biodata hanya di wilayah asal', () => {
   for (const id of IDS) { const a = AD.ofBuilding('bank', P, id); assert.deepEqual(AD.resolve(a.locId, P), a); const r = AD.ofResident(9, P, id); assert.deepEqual(AD.resolve(r.locId, P), r); }
   assert.equal(AD.resolve('XXX-01-J1-N01', P), null); assert.equal(AD.resolve('KTA-02-J9-N99', P), null);
-  assert.equal(AD.ofBuilding('home', P, 'pedesaan').kota, 'Pacitan'); assert.equal(AD.ofBuilding('home', P, 'metropolitan').kota, 'Metropolitan Nusa Sentral', 'bukan kota biodata → nama fiktif wilayah');
-  assert.equal(AD.ofBuilding('home', { city: 'Surabaya', province: 'Jawa Timur' }, 'metropolitan').kota, 'Surabaya');
+  assert.equal(AD.ofBuilding('home', P, 'pedesaan').kota, 'Tanjung Asri'); assert.equal(AD.ofBuilding('home', P, 'metropolitan').kota, 'Metropolitan Nusa Sentral', 'bukan kota biodata → nama fiktif wilayah');
+  assert.equal(AD.ofBuilding('home', { city: 'Bandar Nusa', province: 'Pesisir Timur' }, 'metropolitan').kota, 'Bandar Nusa');
 });
 t('rumah awal mengikuti wilayah asal biodata; save lama (tanpa S.address) dimigrasi ke Pedesaan', () => {
-  assert.ok(AD.ensure({}, { city: 'Surabaya' }).current.startsWith('MTR-')); assert.ok(AD.ensure({}, { city: 'Malang' }).current.startsWith('KTA-')); assert.ok(AD.ensure({}, P).current.startsWith('KMP-')); assert.ok(AD.ensure({}).current.startsWith('KMP-'));
+  assert.ok(AD.ensure({}, { city: 'Bandar Nusa' }).current.startsWith('MTR-')); assert.ok(AD.ensure({}, { city: 'Arunika' }).current.startsWith('KTA-')); assert.ok(AD.ensure({}, P).current.startsWith('KMP-')); assert.ok(AD.ensure({}).current.startsWith('KMP-'));
 });
 t('pindah rumah lintas wilayah: wilayah tinggal berubah, riwayat tersimpan, non-hunian ditolak', () => {
   const S = {}; AD.ensure(S, P); assert.equal(AD.homeRegion(S, P), 'pedesaan'); const to = AD.ofBuilding('home', P, 'metropolitan'); const r = AD.moveTo(S, P, to.locId, 5);
@@ -77,10 +77,10 @@ t('tiket antarwilayah: tiap pasangan punya rute, dua arah, harga/durasi di katal
 });
 // ——— Core: perjalanan ———
 const E = await import(ROOT + 'public/assets/js/engine/core.js'); const NE = E.NE;
-await E.newGameFor({ ok: true, profile: { seed: 'rg-1', name: 'Uji', family: 'menengah', birthDate: '2000-09-01', city: 'Pacitan', province: 'Jawa Timur' }, charId: 'c1', edu: null }, 'rg-1'); E.stop();
+await E.newGameFor({ ok: true, profile: { seed: 'rg-1', name: 'Uji', family: 'menengah', birthDate: '2000-09-01', city: 'Tanjung Asri', province: 'Pesisir Timur' }, charId: 'c1', edu: null }, 'rg-1'); E.stop();
 const toHour = h => { while (E.secOfDay() !== h * 3600) E.advanceSeconds(Math.min(1800, ((h * 3600 - E.secOfDay()) + 86400) % 86400 || 86400)); };
 toHour(10);
-t('karakter baru: wilayah awal = wilayah asal (Pacitan → Pedesaan), rumah & alamat sesuai', () => { assert.equal(E.regionNow(), 'pedesaan'); assert.equal(E.homeRegion(), 'pedesaan'); assert.equal(E.travelState(), null); assert.ok(E.addressNow().locId.startsWith('KMP-')); });
+t('karakter baru: wilayah awal = wilayah asal (Tanjung Asri → Pedesaan), rumah & alamat sesuai', () => { assert.equal(E.regionNow(), 'pedesaan'); assert.equal(E.homeRegion(), 'pedesaan'); assert.equal(E.travelState(), null); assert.ok(E.addressNow().locId.startsWith('KMP-')); });
 t('beginTravel: aktivitas "travel" Core berjalan, aksi lain terblokir, rute tak valid/duplikat ditolak (tanpa tiket ganda)', () => {
   assert.equal(E.beginTravel('pedesaan').ok, false, 'tujuan = lokasi sekarang'); assert.equal(E.beginTravel('mars').ok, false);
   const r = E.beginTravel('perkotaan', { source: 'tx-1' }); assert.ok(r.ok, r.error); assert.equal(E.travelState().to, 'perkotaan'); assert.equal(E.S.life.activity.kind, 'travel'); assert.equal(E.S.life.activity.endAbs - E.S.life.activity.startAbs, 90 * 60);
@@ -100,5 +100,14 @@ t('rute pulang & tiga wilayah: Perkotaan → Metropolitan → Pedesaan (150 mnt)
 });
 t('save lama region "kampung" dimigrasi ke "pedesaan"; wilayah korup → wilayah rumah; travel korup dibuang', () => {
   E.S.world.region = 'kampung'; assert.equal(E.worldState().region, 'pedesaan'); E.S.world.region = 'xyz'; assert.equal(E.worldState().region, E.homeRegion()); E.S.world.travel = { from: 'a', to: 'b', startAbs: 0, endAbs: 1 }; assert.equal(E.worldState().travel, null); assert.equal(E.travelState(), null);
+});
+t('kota & provinsi pilihan biodata = nama FIKTIF (tanpa nama kota/provinsi asli); data lama tetap terpetakan lewat alias', () => {
+  const REAL = /Pacitan|Malang|Surabaya|Sleman|Yogyakarta|Semarang|Bandung|Jakarta|Jawa (Timur|Tengah|Barat)/;
+  const src = fs.readFileSync(new URL('../public/assets/js/ui/onboarding.js', import.meta.url), 'utf8'); const m = src.match(/export const CITIES = \[([\s\S]*?)\n\];/)[1];
+  assert.ok(!REAL.test(m), 'daftar kota onboarding: ' + m); assert.equal((m.match(/\[/g) || []).length, 8);
+  for (const c of ['Pacitan', 'Malang', 'Surabaya', 'Jakarta Selatan']) assert.equal(RG.regionOfCity(c), RG.regionOfCity(GC.canonCity(c)), c);
+  assert.equal(GC.canonCity('Pacitan'), 'Tanjung Asri'); assert.equal(GC.canonProvince('Jawa Timur'), 'Pesisir Timur'); assert.equal(GC.canonCity('Arunika'), 'Arunika');
+  const SV = req('../server/gamecities.cjs'); assert.deepEqual(SV.LEGACY_CITY, GC.LEGACY_CITY); assert.deepEqual(SV.LEGACY_PROVINCE, GC.LEGACY_PROVINCE);
+  assert.deepEqual(SV.canonProfile({ city: 'Malang', province: 'Jawa Timur', birthPlace: 'Pacitan', name: 'x' }), { city: 'Arunika', province: 'Pesisir Timur', birthPlace: 'Tanjung Asri', name: 'x' });
 });
 console.log(`\n${n} uji tiga wilayah lulus`);

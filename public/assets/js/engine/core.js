@@ -8,18 +8,27 @@ import { hrand, hnorm, clamp } from './rng.js';
 import { initMarket, marketTick, marketDayClose, currentQuote } from './market.js';
 import { initInvest, investDay, holdingValue, holdingNetSale, instrument, bondPricePct } from './invest.js';
 import { catalogById, simulateBusinessDay, restockCost, leadTime, feasibility, capacityOf, conceptFit } from './business.js';
+import * as LG from './logistics.js';
 import { get, post, put, patch, api, VISITOR_RE } from '../ui/api.js';
 import * as CR from './creator/studio.js';
 import * as NE from './needs.js';
 import * as FL from './flags.js';
 import * as AD from './address.js';
-import { REGIONS, REGION_IDS, tripBetween } from '../world3d/regions.js';
+import { REGIONS, REGION_IDS, tripBetween, regionOfCity } from '../world3d/regions.js';
 import * as CT from './contact.js';
 import * as NK from './npcknow.js';
 import * as OB from './objects.js';
 import * as WC from './worldcycle.js';
 import * as PP from './publicplaces.js';
 import * as CAL from './calendar.js';
+import * as FM from './farm.js';
+import * as BR from './bizrules.js';
+import * as VH from './vehicle.js';
+import * as HS from './housing.js';
+import * as DC from './docs.js';
+import * as UT from './utilities.js';
+import * as RD from './roads.js';
+import * as FC from '../data/farm-catalog.js';
 import { TIME_RULES as TR } from '../data/time-rules.js';
 
 // Titik acuan internal untuk "kalender hidup" (usia karakter, lihat LIFE_PER_DAY). Bukan kalender game.
@@ -71,7 +80,7 @@ function freshState(seed, profile = null, charId = null) {
     invest: initInvest(),
     career: { job: null, applications: [], experience: {}, history: [], gigToday: null, studiedToday: false, courseToday: false, appSeq: 1 },
     youtube: null,
-    businesses: [], bizSeq: 1,
+    businesses: [], bizSeq: 1, farm: FM.newFarm(), vehicle: VH.newState(), housing: HS.newState(),
     debts: [], debtSeq: 1,
     today: { income: {}, expense: {} },
     ledger: [],
@@ -169,7 +178,7 @@ export const allowanceToday = () => (P ? ALLOWANCE[P.family] || 0 : 0) * (EDU?.e
 let advancing = null;
 export async function syncEducation() {
   if (!S || !P) return;
-  const r = await post('/api/edu/advance', { gameDay: dayNow() });
+  const r = await post('/api/edu/advance', { gameDay: dayNow(), attend: NE.attendHints(dayNow()) });
   if (r.ok) setEdu(r);
   return r;
 }
@@ -181,7 +190,7 @@ export function chargeEducation(amount, label) {
   log('pendidikan', label, -amount); save(); emit('change');
 }
 export async function forceSave() { dirty = true; await flush(); }
-export function newGameFor(view, seed) { stop(); freshState(seed || view.profile.seed, view.profile, view.charId); P = view.profile; setEdu(view); applyIdentity(); dirty = true; return flush(); }
+export function newGameFor(view, seed) { stop(); freshState(seed || view.profile.seed, view.profile, view.charId); P = view.profile; setEdu(view); applyIdentity(); DC.ensure(S, { ...docEnv(), legacy: false }); UT.ensure(S); RD.ensure(S); dirty = true; return flush(); }
 
 // ————————————————————————— loop —————————————————————————
 // Simulation clock terpusat. Satu loop (10 Hz) mengukur waktu nyata yang berlalu, mengubahnya menjadi detik game
@@ -286,6 +295,7 @@ export function applyShopGrants(list) {
     S.shopSeq = g.seq; n++;
     if (g.kind === 'inv_add') NE.addInventory(g.item, g.qty || 1);
     else if (g.kind === 'consume') { const r = (NE.blockedReason() || NE.overlapReason(g.min || 5)) ? null : NE.start({ kind: 'beli', label: g.label, min: g.min || 5, fx: g.fx }); if (!r) NE.addInventory({ id: 'consume-' + g.seq, name: g.label, kind: 'konsumsi-' + g.seq, fx: g.fx, min: g.min || 5 }, 1), log('kehidupan', `${g.label} disimpan di inventori (karakter sedang sibuk).`); }
+    else if (g.kind === 'heir_gold') { const inv = S.invest, d = dayNow(); let h = inv.holdings.find(x => x.cat === 'emas' && x.iid === 'EMAS' && x.status === 'aktif'); if (h) { h.qty += g.grams; h.cost += g.value; } else inv.holdings.push({ hid: inv.seq++, cat: 'emas', iid: 'EMAS', qty: g.grams, cost: g.value, fees: 0, buyDay: d, income: 0, ongoingCost: 0, status: 'aktif', heirloom: true }); log('investasi', `Warisan dari ${g.from}: emas pusaka ${g.grams} gram.`); }
     else if (g.kind === 'need') NE.applyFx(g.fx);
     else if (g.kind === 'knowledge') { addXp(g.amount || 0); log('skill', `Bonus belajar dari belanja: +${g.amount} Knowledge XP.`); }
     else if (g.kind === 'skill') { S.player.skills[g.skill] = (S.player.skills[g.skill] || 0) + (g.amount || 0); log('skill', `Bonus belanja: +${g.amount} skill ${g.skill}.`); }
@@ -363,6 +373,10 @@ export const objectAction = (obj, id) => OB.findAction(obj, id);
 export const objectHistory = id => OB.historyOf(S, id);
 export const objectState = id => OB.stateOf(S, id);
 export const npcPrivacy = c => NK.view(S, P, c, dayNow());
+/** Sapa/ngobrol dengan kontak: dihitung sekali per hari sebagai "pertemuan" (syarat bertanya info pribadi). */
+export function meetNpc(c) { const r = NK.meet(S, c.id, dayNow()); if (r.fresh) save(); return r; }
+/** Warga asing (bukan kontak): sapaan kecil sekali per hari, efek mood kecil. */
+export function greetStranger(seed) { const k = (NK.ensure(S).npcKnow.strangers ||= {}), d = dayNow(); if (k[seed] === d) return { ok: true, fresh: false }; k[seed] = d; NE.applyFx({ mood: 1 }); log('sosial', 'Menyapa warga di jalan.', null, { src: 'npcknow', data: { stranger: seed } }); save(); emit('change'); return { ok: true, fresh: true }; }
 export function askNpc(c, field) { const r = NK.ask(S, P, c, field, dayNow()); if (r.ok) { log('sosial', r.message, null, { src: 'npcknow', data: { npc: c.id, field, granted: !!r.granted } }); save(); } return r; }
 export const contactNow = () => CT.ensure(S, P);
 /** Profil server adalah sumber identitas (nomor/email fiktif & agama); Core hanya mencerminkannya (tanpa sumber data kedua). Aman dipanggil berulang. */
@@ -403,19 +417,20 @@ export const regionInfo = id => REGIONS[id || regionNow()] || null;
 export const regions = () => REGION_IDS.map(id => REGIONS[id]);
 export const tripFor = (from, to) => { const t = tripBetween(from, to); return t ? { ...t, from, to } : null; };
 /** Perjalanan aktif: {from,to,startAbs,endAbs,pct,leftSec} atau null. Waktu mengikuti jam game (bisa dipercepat/dijeda sama seperti aktivitas lain). */
+export const moveBlockedReason = () => NE.moveBlockedReason();
 export function travelState() {
   const t = worldState().travel; if (!t) return null; const now = nowSec();
   return { ...t, pct: Math.max(0, Math.min(1, (now - t.startAbs) / Math.max(1, t.endAbs - t.startAbs))), leftSec: Math.max(0, t.endAbs - now), done: now >= t.endAbs };
 }
 /** Mulai perjalanan SETELAH tiket dibayar (checkout server). Aktivitas 'travel' memblokir aksi lain sampai tiba. */
-export function beginTravel(to, { source = null } = {}) {
+export function beginTravel(to, { source = null, min = null, fx: extraFx = null, mode = 'bus' } = {}) {
   const w = worldState(), tr = tripFor(w.region, to); if (!tr) return { ok: false, error: 'Rute tidak tersedia.' };
   if (w.travel) return { ok: false, error: 'Perjalanan sedang berlangsung.' };
-  const R = REGIONS[to], wx = weatherNow(), ex = WC.commuteExposure('bus', wx), fx = { ...(TRAVEL_FX[tr.item] || {}) }; for (const k of Object.keys(ex || {})) fx[k] = (fx[k] || 0) + ex[k]; // kondisi perjalanan: hujan → kebersihan/suasana hati turun (sama dengan perjalanan harian)
-  const r = NE.start({ kind: 'travel', label: `Perjalanan ke ${R.wilayah}`, min: tr.min, fx, source });
-  if (!r.ok) return r; const a = NE.activityProgress(); w.travel = { from: w.region, to, startAbs: a.startAbs, endAbs: a.endAbs, item: tr.item, source, rain: !!ex }; w.pos = null;
-  log('sistem', `Berangkat ke ${R.wilayah} (${tr.min} menit)${ex ? ' di tengah hujan: kebersihan dan suasana hati akan turun' : ''}.`, null, { src: 'travel', data: { from: w.region, to, rain: !!ex } }); save(); emit('change');
-  return { ok: true, msg: `Berangkat ke ${R.wilayah} — ${tr.min} menit game.`, travel: travelState() };
+  const R = REGIONS[to], wx = weatherNow(), ex = WC.commuteExposure(mode === 'bus' ? 'bus' : mode, wx), fx = { ...(TRAVEL_FX[tr.item] || {}) }, mins = min ?? tr.min; for (const k of Object.keys(ex || {})) fx[k] = (fx[k] || 0) + ex[k]; for (const [k, v] of Object.entries(extraFx || {})) fx[k] = (fx[k] || 0) + v; // kondisi perjalanan: hujan → kebersihan/suasana hati turun (sama dengan perjalanan harian)
+  const r = NE.start({ kind: 'travel', label: `Perjalanan ke ${R.wilayah}`, min: mins, fx, source });
+  if (!r.ok) return r; const a = NE.activityProgress(); w.travel = { from: w.region, to, startAbs: a.startAbs, endAbs: a.endAbs, item: tr.item, source, mode, rain: !!ex }; w.pos = null;
+  log('sistem', `Berangkat ke ${R.wilayah} (${mins} menit${mode !== 'bus' ? ', kendaraan pribadi' : ''})${ex ? ' di tengah hujan: kebersihan dan suasana hati akan turun' : ''}.`, null, { src: 'travel', data: { from: w.region, to, rain: !!ex } }); save(); emit('change');
+  return { ok: true, msg: `Berangkat ke ${R.wilayah} — ${mins} menit game.`, travel: travelState() };
 }
 const TRAVEL_FX = { 'trip-pedesaan-perkotaan': { energy: -3, stress: 1 }, 'trip-perkotaan-metropolitan': { energy: -2, stress: 1 }, 'trip-pedesaan-metropolitan': { energy: -5, stress: 2 } };
 /** Tiba bila waktu perjalanan habis (juga setelah muat ulang / kembali dari 2D). Mengembalikan wilayah tujuan atau null. */
@@ -455,6 +470,11 @@ function endOfDay(d) {
   investDay(S.invest, S.economy, S.seed, d, monthEnd);
   careerDay(d, NE.takeDayPerf());
   businessDay(d);
+  farmDay(d);
+  housingDay(d, monthEnd);
+  docsDay(d);
+  utilitiesDay(d, monthEnd);
+  bizTax(d, monthEnd);
   investmentEvents(d, monthEnd);
   CR.creatorDay(d, monthEnd, domOf(d + 1));
   if (monthEnd) debtsMonth(d);
@@ -476,6 +496,7 @@ export function isWorkday(d = dayNow()) { const w = weekdayOf(d); return w >= 1 
 export function jobRequirements(j) {
   const p = S.player, reasons = [];
   const al = ageLock(j.id === 'gig-kurir' ? 'kurir' : j.type); if (al) reasons.push(al);
+  if (j.type !== 'gig') reasons.push(...DC.need(S, docEnv(), DC.REQUIRE.kerja));
   if (eduRank(p.education) < eduRank(j.education)) reasons.push(`Pendidikan minimal ${j.education} (kamu: ${p.education})`);
   for (const [k, v] of Object.entries(j.skills)) if ((p.skills[k] || 0) < v) reasons.push(`Skill ${k} minimal ${v} (kamu: ${(p.skills[k] || 0).toFixed(1)})`);
   if (j.expDays) {
@@ -498,6 +519,7 @@ export function acceptanceEstimate(j, internal = false) {
 }
 
 export function takeGig(jobId) {
+  if (!jobById(jobId)) return fail('Pekerjaan tidak dikenal.', 'invalid');
   const j = jobById(jobId); const c = S.career;
   if (j.type !== 'gig') return fail('Pekerjaan ini membutuhkan lamaran.');
   const r = jobRequirements(j); if (r.length) return fail(r[0]);
@@ -510,6 +532,7 @@ export function takeGig(jobId) {
 }
 
 export function apply(jobId, internal = false) {
+  if (!jobById(jobId)) return fail('Lowongan tidak dikenal.', 'invalid');
   const j = jobById(jobId), c = S.career;
   if (j.type === 'gig') return fail('Kerja lepas tidak perlu melamar.');
   const r = jobRequirements(j); if (r.length) return fail('Belum memenuhi syarat: ' + r.join('; '));
@@ -601,7 +624,7 @@ function careerDay(d, pf = 1) {
     if (j.type === 'part' && wd === TR.pay.partWeekday && c.job.unpaid > 0) { payIncome(c.job.unpaid, 'gaji', `Upah mingguan ${j.title}.`, `p${d}`); c.job.lastPay = d; c.job.unpaid = 0; }
     if (j.type === 'full' && domOf(d) === TR.pay.fullDay && c.job.periodDays > 0) {
       const pay = Math.round(j.pay * Math.min(1, c.job.periodDays / TR.pay.fullDays));
-      payIncome(pay, 'gaji', `Gaji bulanan ${j.title}${c.job.periodDays < 22 ? ' (prorata ' + c.job.periodDays + ' hari)' : ''}.`, `f${d}`); c.job.periodDays = 0; c.job.lastPay = d;
+      const pph = payrollTax(pay).pph; payIncome(pay - pph, 'gaji', `Gaji bulanan ${j.title}${c.job.periodDays < 22 ? ' (prorata ' + c.job.periodDays + ' hari)' : ''}${pph ? ` — bruto Rp ${fmt(pay)}, PPh 21 Rp ${fmt(pph)} dipotong` : ''}.`, `f${d}`); if (pph) log('pajak', `PPh 21 gaji ${j.title}: Rp ${fmt(pph)} (dipotong pemberi kerja).`, -pph); c.job.periodDays = 0; c.job.lastPay = d;
     }
   }
   if (c.gigToday) {
@@ -677,6 +700,7 @@ export function validateQty(sym, qty) {
   return null;
 }
 export function trade(sym, side, qty) {
+  if (!assetBySym(sym)) return fail('Aset tidak dikenal.', 'invalid'); if (side !== 'buy' && side !== 'sell') return fail('Jenis transaksi harus beli atau jual.', 'invalid');
   { const al = ageLock('trading'); if (al) return fail(al, 'age'); }
   const err = validateQty(sym, qty); if (err) return fail(err, 'invalid');
   const a = assetBySym(sym); const q = tradeQuote(sym, side, qty);
@@ -747,6 +771,7 @@ export const goldHoldings = () => S.invest.holdings.filter(h => h.cat === 'emas'
 export function divest(hid, qty) {
   const inv = S.invest, h = inv.holdings.find(x => x.hid === hid); if (!h || h.status !== 'aktif') return fail('Kepemilikan tidak ditemukan.');
   const d = dayNow(), it = instrument(h.cat, h.iid);
+  if (h.cat === 'tanah' && HS.landLocked(HS.ensure(S), h.iid)) return fail('Tanah ini sedang dibangun / sudah ada rumahnya. Jual rumahnya dulu (Hunian).', 'locked');
   if (h.cat === 'tanah' || h.cat === 'properti') {
     const [a, b] = it.sellDays; h.status = 'proses_jual'; h.saleDay = d + Math.round(a + (b - a) * hrand(S.seed, 'sale', h.hid, d));
     log('investasi', `Memasang ${it.name || 'tanah ' + it.location} untuk dijual. Perkiraan pembeli ditemukan hari ke-${h.saleDay + 1} (simulasi).`);
@@ -806,6 +831,7 @@ function investmentEvents(d, monthEnd) {
 export function businessLocks(cat) {
   const p = S.player, r = [], L = levelInfo().level;
   { const al = ageLock('business'); if (al) r.push(al); }
+  r.push(...DC.need(S, docEnv(), DC.REQUIRE.usaha));
   if (L < cat.req.level) r.push(`Level karakter minimal ${cat.req.level} (kamu: ${L})`);
   if (p.reputation < cat.req.reputation) r.push(`Reputasi minimal ${cat.req.reputation} (kamu: ${p.reputation.toFixed(1)})`);
   for (const [k, v] of Object.entries(cat.req.skills)) if ((p.skills[k] || 0) < v) r.push(`Skill ${k} minimal ${v} (kamu: ${(p.skills[k] || 0).toFixed(1)})`);
@@ -817,73 +843,331 @@ export function loanEligibility(cat) {
   return { eligible, max: Math.floor(cat.capex * 0.5 / 100_000) * 100_000, rate: 0.09, months: 12, reason: eligible ? null : 'Butuh reputasi ≥ 10 atau ≥ 30 hari kerja di pekerjaan aktif.' };
 }
 export function ownerBusy() { const j = S.career.job ? jobById(S.career.job.jobId) : null; return !!j && j.type === 'full'; }
-export function openCost(cat, opts) { return cat.capex + (cat.stockBased ? restockCost(cat, opts.supplier, opts.initialStock || 0) : 0); }
+export const permitOf = cat => BR.permitFor(cat);
+export function openCost(cat, opts) { return cat.capex + BR.permitFor(cat).fee + (cat.stockBased ? LG.quote(cat, SUPPLIERS[opts.supplier], opts.initialStock || 0, opts.location).total : 0); }
 export function openBusiness(typeId, opts) {
   const cat = catalogById(typeId); const locks = businessLocks(cat);
   if (locks.length) return fail('Bisnis masih terkunci: ' + locks.join('; '));
   if (!cat.locations.includes(opts.location)) return fail('Lokasi tidak tersedia untuk bisnis ini.');
+  if (!SUPPLIERS[opts.supplier]) return fail('Pemasok awal tidak valid.', 'invalid');
+  const bad = BR.checkParams(cat, { price: opts.price, marketingDaily: opts.marketingDaily ?? 0, staff: opts.staff, initialStock: cat.stockBased ? (opts.initialStock ?? 0) : undefined, loan: opts.loan }); if (bad) return fail(bad, 'invalid');
   if ((cat.minStaff || 0) > opts.staff) return fail(`Bisnis ini butuh minimal ${cat.minStaff} karyawan.`);
+  if (cat.stockBased && (opts.initialStock || 0) > LG.stockCap(cat)) return fail(`Stok awal melebihi kapasitas gudang (${LG.stockCap(cat)} ${cat.unit}).`);
   const total = openCost(cat, opts); const loan = opts.loan || 0;
   if (loan > 0) { const le = loanEligibility(cat); if (!le.eligible) return fail(le.reason); if (loan > le.max) return fail(`Pinjaman maksimal Rp ${fmt(le.max)}.`); }
   if (S.player.balance + loan < total) return fail(`Saldo tidak cukup. Butuh Rp ${fmt(total)}, tersedia Rp ${fmt(S.player.balance + loan)} (termasuk pinjaman).`, 'funds');
   if (loan > 0) { S.player.balance += loan; const mp = Math.ceil(loan * (1 + 0.09) / 12); S.debts.push({ id: S.debtSeq++, kind: 'usaha', name: `Pinjaman usaha — ${cat.name}`, principal: loan, remaining: loan, rateYear: 0.09, monthlyPay: mp, startDay: dayNow() }); log('utang', `Pinjaman usaha Rp ${fmt(loan)} (9%/thn, 12 bulan).`, loan); }
-  S.player.balance -= total; addTo('expense', 'modal_bisnis', total);
+  const permit = BR.permitFor(cat); S.player.balance -= total; addTo('expense', 'modal_bisnis', total);
   const bid = S.bizSeq++;
-  const b = { bid, fit: conceptFit(cat, hnorm(S.seed, 'fit', bid, typeId, opts.location)), typeId, location: opts.location, openedDay: dayNow(), price: opts.price, staff: opts.staff, marketingDaily: opts.marketingDaily, supplier: opts.supplier, stock: cat.stockBased ? opts.initialStock : 0, stockValue: cat.stockBased ? restockCost(cat, opts.supplier, opts.initialStock) : 0, pending: [], rating: 3, capacityMult: 1, upgrades: [], history: [], cumProfit: 0, invested: total, autoRestock: null, status: 'buka' };
+  const b = { bid, fit: conceptFit(cat, hnorm(S.seed, 'fit', bid, typeId, opts.location)), typeId, location: opts.location, openedDay: dayNow(), price: opts.price, staff: opts.staff, marketingDaily: opts.marketingDaily, supplier: opts.supplier, stock: cat.stockBased ? opts.initialStock : 0, stockValue: cat.stockBased ? LG.quote(cat, SUPPLIERS[opts.supplier], opts.initialStock, opts.location).total : 0, pending: [], permitDay: dayNow() + permit.days, permitUntil: dayNow() + permit.days + BR.PERMIT_VALID_DAYS, tax: null, rating: 3, capacityMult: 1, upgrades: [], history: [], cumProfit: 0, invested: total, autoRestock: null, status: 'buka' };
   S.businesses.push(b); addXp(20); rep(1);
-  log('bisnis', `Membuka ${cat.name} di ${LOCATIONS[opts.location].name}.`, -total);
-  return ok(`${cat.name} dibuka. Operasional pertama dihitung di akhir hari simulasi.`, b);
+  log('bisnis', `Membuka ${cat.name} di ${LOCATIONS[opts.location].name}. Perizinan: ${permit.items.map(i => i.name).join(' + ')} (biaya Rp ${fmt(permit.fee)}, terbit ±${permit.days} hari).`, -total);
+  return ok(`${cat.name} dibuka. Izin usaha terbit ±${permit.days} hari simulasi (biaya Rp ${fmt(permit.fee)} sudah termasuk); selama itu belum bisa berjualan.`, b);
 }
 const bizOf = bid => S.businesses.find(b => b.bid === bid);
+const liveBiz = bid => { const b = bizOf(bid); return b && b.status === 'buka' ? b : null; };
+export const supplierName = id => id === 'farm' ? 'Kebun & ternak sendiri' : String(id).startsWith('own:') ? (() => { const s = bizOf(+String(id).slice(4)); return s ? `Usaha sendiri: ${catalogById(s.typeId).name}` : 'Usaha sendiri'; })() : (SUPPLIERS[id]?.name || String(id));
+/** Usaha milik pemain yang boleh memasok usaha `bid` (rantai produsen → toko) dan masih punya stok. */
+export const internalSources = bid => { const d = bizOf(bid); return d ? S.businesses.filter(x => LG.canSupply(x, d) && x.stock >= 1) : []; };
 export function setBizParam(bid, key, val) {
-  const b = bizOf(bid); const cat = catalogById(b.typeId);
-  if (key === 'price') { if (!(val > 0)) return fail('Harga tidak valid.', 'invalid'); b.price = Math.round(val); return ok('Harga diperbarui.'); }
-  if (key === 'marketingDaily') { if (!(val >= 0)) return fail('Anggaran tidak valid.', 'invalid'); b.marketingDaily = Math.round(val); return ok('Anggaran pemasaran diperbarui.'); }
+  const b = liveBiz(bid); if (!b) return fail('Usaha tidak ditemukan atau sudah ditutup.', 'invalid'); const cat = catalogById(b.typeId);
+  if (key === 'price') { const e = BR.checkParams(cat, { price: Number(val) }); if (e) return fail(e, 'invalid'); b.price = Math.round(val); return ok('Harga diperbarui.'); }
+  if (key === 'marketingDaily') { const e = BR.checkParams(cat, { marketingDaily: Number(val) }); if (e) return fail(e, 'invalid'); b.marketingDaily = Math.round(val); return ok('Anggaran pemasaran diperbarui.'); }
   if (key === 'staff') {
-    if (val < (cat.minStaff || 0)) return fail(`Minimal ${cat.minStaff} karyawan agar bisa beroperasi.`);
-    if (val > cat.maxStaff) return fail(`Maksimal ${cat.maxStaff} karyawan untuk skala ini.`);
+    const e = BR.checkParams(cat, { staff: val }); if (e) return fail(e, 'invalid');
     const diff = val - b.staff; b.staff = val; log('bisnis', `${diff > 0 ? 'Merekrut' : 'Mengurangi'} ${Math.abs(diff)} karyawan di ${cat.name}.`); return ok('Jumlah karyawan diperbarui.');
   }
-  if (key === 'supplier') { b.supplier = val; return ok('Pemasok diganti.'); }
-  if (key === 'autoRestock') { b.autoRestock = val; return ok(val ? 'Restock otomatis aktif.' : 'Restock otomatis nonaktif.'); }
+  if (key === 'supplier') { if (!SUPPLIERS[val] && !(String(val).startsWith('own:') && LG.canSupply(bizOf(+String(val).slice(4)), b))) return fail('Pemasok tidak valid.', 'invalid'); b.supplier = val; return ok('Pemasok diganti.'); }
+  if (key === 'autoRestock') { if (val && !(Number.isInteger(val.threshold) && val.threshold >= 0 && Number.isInteger(val.qty) && val.qty > 0 && val.qty <= 5000)) return fail('Pengaturan restock otomatis tidak valid.', 'invalid'); b.autoRestock = val || null; return ok(val ? 'Restock otomatis aktif.' : 'Restock otomatis nonaktif.'); }
+  return fail('Parameter usaha tidak dikenal.', 'invalid');
 }
 export function restock(bid, qty, supplierId) {
-  const b = bizOf(bid), cat = catalogById(b.typeId);
+  const b = liveBiz(bid); if (!b) return fail('Usaha tidak ditemukan atau sudah ditutup.', 'invalid'); const cat = catalogById(b.typeId);
   if (!(qty > 0) || !Number.isInteger(qty)) return fail('Jumlah stok harus bilangan bulat > 0.', 'invalid');
-  const cost = restockCost(cat, supplierId, qty);
+  const space0 = LG.freeSpace(cat, b);
+  if (String(supplierId).startsWith('own:')) {
+    const src = bizOf(+String(supplierId).slice(4));
+    if (!LG.canSupply(src, b)) return fail('Usaha itu tidak bisa memasok usaha ini (atau sudah tutup).', 'invalid');
+    if (qty > space0) return fail(`Gudang ${cat.name} hanya muat ${space0} ${cat.unit} lagi.`, 'capacity');
+    if (qty > Math.floor(src.stock)) return fail(`Stok ${catalogById(src.typeId).name} hanya ${Math.floor(src.stock)} ${catalogById(src.typeId).unit}.`, 'stock');
+    const q = LG.quoteInternal(src, b, qty);
+    if (!spend(q.freight, 'stok_bisnis')) return fail(`Saldo tidak cukup untuk ongkir Rp ${fmt(q.freight)}.`, 'funds');
+    src.stock -= qty; src.stockValue -= q.goods;
+    b.pending.push({ qty, cost: q.total, goods: q.goods, freight: q.freight, dr: q.dmgRate, arriveDay: dayNow() + q.days, supplier: supplierId, internal: true });
+    log('bisnis', `Transfer ${qty} dari ${supplierName(supplierId)} ke ${cat.name} (${q.route}; ongkir Rp ${fmt(q.freight)}; tiba ±${q.days} hari).`, -q.freight);
+    return ok(`Transfer internal dibuat: stok sumber berkurang ${qty}, ongkir Rp ${fmt(q.freight)}. Estimasi tiba ${q.days} hari simulasi.`);
+  }
+  if (!SUPPLIERS[supplierId]) return fail('Pemasok tidak dikenal.', 'invalid');
+  const space = LG.freeSpace(cat, b); if (qty > space) return fail(`Gudang ${cat.name} hanya muat ${space} ${cat.unit} lagi (kapasitas ${LG.stockCap(cat)}, termasuk pesanan di jalan).`, 'capacity');
+  const q = LG.quote(cat, SUPPLIERS[supplierId], qty, b.location, WC.supplyDelay(WC.planOf(S.seed, dayNow())) > 0), cost = q.total;
   if (!spend(cost, 'stok_bisnis')) return fail(`Saldo tidak cukup. Butuh Rp ${fmt(cost)}.`, 'funds');
   const lt = leadTime(S.seed, b, supplierId, dayNow());
-  b.pending.push({ qty, cost, arriveDay: dayNow() + lt, supplier: supplierId });
-  log('bisnis', `Pesan ${qty} ${cat.unit} stok ${cat.name} dari ${SUPPLIERS[supplierId].name} (tiba ±${lt} hari).`, -cost);
-  return ok(`Pesanan stok dibuat. Estimasi tiba ${lt} hari simulasi.`);
+  b.pending.push({ qty, cost, goods: q.goods, freight: q.freight, dr: q.dmgRate, arriveDay: dayNow() + lt, supplier: supplierId });
+  log('bisnis', `Pesan ${qty} ${cat.unit} stok ${cat.name} dari ${supplierName(supplierId)} (${q.route}; ongkir Rp ${fmt(q.freight)}; tiba ±${lt} hari).`, -cost);
+  return ok(`Pesanan stok dibuat. Barang Rp ${fmt(q.goods)} + ongkir Rp ${fmt(q.freight)}. Estimasi tiba ${lt} hari simulasi.`);
+}
+export function renewPermit(bid) {
+  const b = liveBiz(bid); if (!b) return fail('Usaha tidak ditemukan atau sudah ditutup.', 'invalid'); const cat = catalogById(b.typeId), d = dayNow();
+  if (b.permitUntil == null) return fail('Usaha ini berizin tanpa batas waktu (data lama).', 'invalid');
+  if (b.permitUntil - d > 60) return fail('Izin masih berlaku lebih dari 60 hari — belum perlu diperpanjang.', 'invalid');
+  const fee = BR.renewalFee(cat); if (!spend(fee, 'perizinan')) return fail(`Saldo tidak cukup. Butuh Rp ${fmt(fee)}.`, 'funds');
+  b.permitUntil = Math.max(b.permitUntil, d) + BR.PERMIT_VALID_DAYS; log('bisnis', `Izin usaha ${cat.name} diperpanjang sampai hari ke-${b.permitUntil + 1} (Rp ${fmt(fee)}).`, -fee);
+  return ok(`Izin diperpanjang (Rp ${fmt(fee)}).`);
 }
 export function upgradeBiz(bid, upId) {
-  const b = bizOf(bid), cat = catalogById(b.typeId); const up = cat.upgrades.find(u => u.id === upId);
+  const b = liveBiz(bid); if (!b) return fail('Usaha tidak ditemukan atau sudah ditutup.', 'invalid'); const cat = catalogById(b.typeId); const up = cat.upgrades.find(u => u.id === upId); if (!up) return fail('Ekspansi tidak dikenal.', 'invalid');
   if (b.upgrades.includes(upId)) return fail('Sudah dipasang.');
   if (!spend(up.cost, 'ekspansi')) return fail(`Saldo tidak cukup. Butuh Rp ${fmt(up.cost)}.`, 'funds');
   b.upgrades.push(upId); b.capacityMult *= up.capacityMult; b.invested += up.cost;
   log('bisnis', `Ekspansi ${cat.name}: ${up.name}.`, -up.cost); return ok('Ekspansi selesai. Kapasitas meningkat mulai besok.');
 }
 export function closeBiz(bid) {
-  const b = bizOf(bid), cat = catalogById(b.typeId);
-  const salvage = Math.round(bizValue(b));
-  S.player.balance += salvage; b.status = 'tutup'; b.closedDay = dayNow(); rep(-3);
-  log('bisnis', `Menutup ${cat.name}. Aset dijual Rp ${fmt(salvage)}.`, salvage);
+  const b = liveBiz(bid); if (!b) return fail('Usaha tidak ditemukan atau sudah ditutup.', 'invalid'); const cat = catalogById(b.typeId);
+  const inTransit = Math.round(b.pending.reduce((s, o) => s + (o.goods || o.cost || 0), 0) * 0.4); // barang dalam perjalanan dijual murah (40%)
+  const salvage = Math.round(bizValue(b)) + inTransit; b.pending = []; b.stock = 0; b.stockValue = 0;
+  earn(salvage, 'bisnis_tutup', `Penjualan aset ${cat.name}.`); b.status = 'tutup'; b.closedDay = dayNow(); rep(-3);
+  log('bisnis', `Menutup ${cat.name}. Aset dijual Rp ${fmt(salvage)}${inTransit ? ` (termasuk barang dalam perjalanan Rp ${fmt(inTransit)})` : ''}.`, salvage);
   return ok(`Bisnis ditutup. Nilai sisa Rp ${fmt(salvage)} masuk ke saldo.`);
 }
 export const bizValue = b => { const cat = catalogById(b.typeId); const up = cat.upgrades.filter(u => b.upgrades.includes(u.id)).reduce((s, u) => s + u.cost, 0); return (cat.capex + up) * 0.4 + b.stockValue; };
 export function runFeasibility(typeId, loc, opts) { return feasibility(S.seed, typeId, loc, opts, S.economy, ownerBusy()); }
 
+// ————————————————————— Transportasi & kendaraan pribadi (Poin 9) —————————————————————
+export const vehicles = () => VH.ensure(S);
+const vEnv = () => ({ seed: S.seed, eco: S.economy, day: dayNow(), age: ageYears() ?? 99, pay: (a, c) => spend(a, c), earn: (a, c) => earn(a, c) });
+const vRes = (r, msg) => r.ok ? ok(r.msg || msg || 'Berhasil.', r) : fail(r.error, r.code || 'error');
+/** Layanan kendaraan (dealer/SPBU/bengkel/ujian SIM): hanya di Perkotaan/Metropolitan, memakan waktu, tidak bentrok aktivitas lain. */
+function stationField(label, min, fn) {
+  if (!VH.HAS_STATION[regionNow()]) return fail('Dealer, SPBU, bengkel, dan ujian SIM ada di Perkotaan atau Metropolitan. Naik bus dari terminal.', 'away');
+  const why = NE.blockedReason() || NE.overlapReason(min); if (why) return fail(why, 'busy');
+  const r = fn(); if (!r.ok) return fail(r.error, r.code || 'error');
+  NE.start({ kind: 'kerja', label, min, fx: { energy: -Math.round(min / 15) } }); return ok(r.msg || `${label} — ${min} menit game.`, r);
+}
+export const vehicleBuy = typeId => stationField('Membeli kendaraan di dealer', 60, () => { const r = VH.buy(VH.ensure(S), vEnv(), typeId); if (r.ok) { log('transport', `Membeli ${VH.VEHICLES[typeId].name} Rp ${fmt(r.price)} (+ administrasi/STNK Rp ${fmt(r.fee)}).`, -(r.price + r.fee)); r.msg = `${VH.VEHICLES[typeId].name} dibeli. Isi BBM sebelum dipakai.`; } return r; });
+export const vehicleSell = id => stationField('Menjual kendaraan ke dealer', 45, () => { const r = VH.sell(VH.ensure(S), vEnv(), id); if (r.ok) { log('transport', `Menjual ${VH.VEHICLES[r.veh.type].name} Rp ${fmt(r.price)}.`, r.price); r.msg = `Terjual Rp ${fmt(r.price)}.`; if (!VH.ensure(S).owned.some(x => VH.VEHICLES[x.type].kind === VH.VEHICLES[r.veh.type].kind) && (S.life.commute === VH.VEHICLES[r.veh.type].kind)) S.life.commute = 'jalan'; } return r; });
+export const vehicleRefuel = (id, liters, type) => stationField('Mengisi BBM di SPBU', 10, () => { const r = VH.refuel(VH.ensure(S), vEnv(), id, liters, type); if (r.ok) { log('transport', `Isi BBM ${r.liters} L (Rp ${fmt(r.cost)}).`, -r.cost); r.msg = `BBM ${r.liters} L terisi (Rp ${fmt(r.cost)}).`; } return r; });
+export const vehicleService = id => stationField('Servis kendaraan di bengkel', 90, () => { const r = VH.service(VH.ensure(S), vEnv(), id); if (r.ok) { log('transport', `Servis kendaraan Rp ${fmt(r.cost)}.`, -r.cost); r.msg = `Servis selesai (Rp ${fmt(r.cost)}).`; } return r; });
+export const vehicleStnk = id => stationField('Membayar pajak kendaraan (STNK)', 30, () => { const r = VH.payStnk(VH.ensure(S), vEnv(), id); if (r.ok) { log('pajak', `Pajak kendaraan (STNK) Rp ${fmt(r.cost)}${r.late ? ' termasuk denda' : ''}.`, -r.cost); r.msg = `STNK diperpanjang 1 tahun (Rp ${fmt(r.cost)}).`; } return r; });
+export const vehicleSim = cls => DC.need(S, docEnv(), DC.REQUIRE.sim)[0] ? fail(DC.need(S, docEnv(), DC.REQUIRE.sim)[0], 'docs') : stationField('Ujian SIM', 120, () => { const r = VH.takeSim(VH.ensure(S), vEnv(), cls); if (r.ok) log('transport', r.msg, -VH.SIM[cls].fee); return r; });
+export const vehicleInsure = (id, plan) => stationField('Mengurus asuransi kendaraan', 30, () => { const r = VH.insure(VH.ensure(S), vEnv(), id, plan); if (r.ok) { log('transport', `Asuransi ${r.plan} Rp ${fmt(r.cost)}.`, -r.cost); r.msg = `Asuransi ${r.plan} aktif (Rp ${fmt(r.cost)}).`; } return r; });
+/** Menyetir kendaraan pribadi antarwilayah (alternatif tiket bus). Memakai BBM/SIM/STNK/kecelakaan/asuransi yang sama; kendaraan ikut pemilik ke wilayah tujuan. */
+export function driveIntercity(vehId, to, opts = {}) {
+  const w = worldState(), tr = tripFor(w.region, to); if (!tr) return fail('Rute tidak tersedia.', 'invalid');
+  if (w.travel) return fail('Perjalanan sedang berlangsung.', 'busy');
+  const V = VH.ensure(S), veh = V.owned.find(x => x.id === vehId); if (!veh) return fail('Kendaraan tidak ditemukan.', 'invalid');
+  const kind = VH.VEHICLES[veh.type].kind, km = VH.intercityKm(w.region, to), d = dayNow(), h = secOfDay() / 3600, wx = weatherNow(), rain = !!(wx && wx.rain);
+  const t1 = VH.traffic(S.seed, w.region, d, h, weekdayOf(d), rain), t2 = VH.traffic(S.seed, to, d, h, weekdayOf(d), rain), idx = (t1.idx + t2.idx) / 2;
+  const f1 = RD.effects(S, w.region), f2 = RD.effects(S, to), rfx = { risk: (f1.risk + f2.risk) / 2, wear: (f1.wear + f2.wear) / 2, slow: (f1.slow + f2.slow) / 2, closed: f1.closed || f2.closed }, traffic = RD.adjustTraffic({ idx, label: t1.idx >= t2.idx ? t1.label : t2.label, slow: 1 + idx * 1.2 }, rfx), mins = VH.tripMinutes(km, traffic, kind);
+  let toll = 0, tfx = null; if (opts.tol) { const ti = RD.tolInfo(S, kind); if (!ti.ok) return fail(ti.why, 'cannot'); toll = ti.fee(km); if (S.player.balance < toll) return fail(`Saldo tidak cukup untuk tarif tol Rp ${toll.toLocaleString('id-ID')}.`, 'funds'); tfx = ti.fx; }
+  const tTraffic = tfx ? RD.adjustTraffic({ idx: idx * 0.5, label: '', slow: (1 + idx * 1.2) * tfx.slow }, { closed: false, slow: 1 }) : traffic, tMins = tfx ? VH.tripMinutes(km, tTraffic, kind) : mins;
+  const why = NE.blockedReason() || NE.overlapReason(tMins); if (why) return fail(why, 'busy');
+  const r = VH.drive(V, { seed: S.seed, day: d, dir: `${w.region}>${to}`, rain, traffic: tTraffic, roadRisk: tfx ? tfx.risk : rfx.risk, roadWear: tfx ? tfx.wear : rfx.wear }, vehId, km); if (!r.ok) return fail(r.reason, 'cannot');
+  if (toll) { spend(toll, 'tol'); log('transport', `Tarif tol ${REGIONS[w.region].wilayah} → ${REGIONS[to].wilayah}: ${km} km.`, -toll); }
+  log('transport', `Menyetir ${r.vehicle} ke ${REGIONS[to].wilayah}: ${km} km, ±${r.minutes} menit (lalu lintas ${r.traffic}), ${r.unit === "kWh" ? "listrik" : "BBM"} ${r.fuelUsed} ${r.unit || "L"}.`);
+  for (const e of r.events) log('transport', e.text);
+  if (r.cost > 0) forceSpend(r.cost, 'kendaraan', 'biaya perbaikan/denda kendaraan');
+  const b = beginTravel(to, { source: 'vehicle', min: r.minutes, fx: { ...r.fx, energy: (r.fx.energy || 0) - Math.round(r.minutes / 30) }, mode: kind });
+  return b.ok ? ok(`Menyetir ${r.vehicle} ke ${REGIONS[to].wilayah} — ${r.minutes} menit game.`, { ...b, drive: r }) : fail(b.error, 'busy');
+}
+export const vehicleAlerts = () => VH.alerts(VH.ensure(S), dayNow());
+export const fuelPriceNow = type => VH.fuelPrice(S.seed, S.economy, type, dayNow());
+export const trafficNow = (region = regionNow()) => { const sec = secOfDay(), d = dayNow(); return RD.adjustTraffic(VH.traffic(S.seed, region, d, sec / 3600, weekdayOf(d), !!weatherNow()?.rain), RD.effects(S, region)); };
+/** Satu perjalanan komuter dengan kendaraan pribadi (dipanggil needs.js saat berangkat/pulang). */
+function vehicleTrip(dir, d, h, kind) {
+  const V = VH.ensure(S), cands = V.owned.filter(x => VH.VEHICLES[x.type].kind === kind); if (!cands.length) return { ok: false, reason: `belum punya ${kind}` };
+  const region = homeRegion(), km = VH.COMMUTE_KM[region] || 8, wx = WC.weatherAt(S.seed, d, h + 0.5), rain = !!(wx && wx.rain);
+  const rfx = RD.effects(S, region), ctx = { seed: S.seed, day: d, dir, rain, traffic: RD.adjustTraffic(VH.traffic(S.seed, region, d, h, weekdayOf(d), rain), rfx), roadRisk: rfx.risk, roadWear: rfx.wear }; let last = null;
+  for (const veh of cands) { const r = VH.drive(V, ctx, veh.id, km); if (!r.ok) { last = r; continue; }
+    log('transport', `${dir === 'pulang' ? 'Pulang' : 'Berangkat'} naik ${r.vehicle}: ${km} km, ±${r.minutes} menit (lalu lintas ${r.traffic}), ${r.unit === "kWh" ? "listrik" : "BBM"} ${r.fuelUsed} ${r.unit || "L"}.`);
+    for (const e of r.events) log('transport', e.text);
+    if (r.cost > 0) forceSpend(r.cost, 'kendaraan', 'biaya perbaikan/denda kendaraan'); return r; }
+  return last;
+}
+export const driveCommute = (dir, d, h, kind) => vehicleTrip(dir, d, h, kind);
+// ————————————————————— Hunian: sewa/milik rumah, bangun, renovasi, interior (Poin 10) —————————————————————
+export const housing = () => HS.ensure(S);
+const hsEnv = () => ({ seed: S.seed, day: dayNow(), originRegion: AD.regionIdOf(P), pay: (a, c) => spend(a, c), earn: (a, c) => earn(a, c) });
+const unitName = u => `${HS.TYPES[u.typeId].name} (${REGIONS[u.region].wilayah})`;
+/** Urusan hunian dilakukan langsung di wilayah hunian itu & memakan waktu game. */
+function homeField(region, label, min, fn) {
+  if (regionNow() !== region) return fail(`Urus hunian ini langsung di ${REGIONS[region].wilayah} (naik bus dari terminal atau setir sendiri).`, 'away');
+  const why = NE.blockedReason() || NE.overlapReason(min); if (why) return fail(why, 'busy');
+  const r = fn(); if (!r.ok) return fail(r.error, r.code || 'error');
+  NE.start({ kind: 'kerja', label, min, fx: { energy: -Math.round(min / 20) } }); return ok(r.msg || `${label} — ${min} menit game.`, r);
+}
+const unitRegion = id => HS.ensure(S).units.find(u => u.id === id)?.region;
+const needUnit = (id, fn) => { const r = unitRegion(id); return r ? fn(r) : fail('Hunian tidak ditemukan.', 'invalid'); };
+export const housingQuote = typeId => HS.buyQuote(S.seed, typeId, dayNow());
+export const housingRent = typeId => { const t = HS.TYPES[typeId]; if (!t) return fail('Tipe hunian tidak dikenal.', 'invalid'); { const d = DC.need(S, docEnv(), DC.REQUIRE.rumah); if (d.length) return fail(d[0], 'docs'); } return homeField(t.region, 'Menyewa hunian', 90, () => { const r = HS.rent(HS.ensure(S), hsEnv(), typeId); if (r.ok) { log('properti', `Menyewa ${unitName(r.unit)}: sewa Rp ${fmt(r.rent)}/bulan, deposit Rp ${fmt(r.deposit)}.`, -r.total); r.msg = `Sewa ${HS.TYPES[typeId].name} dimulai (Rp ${fmt(r.total)} dibayar di muka).`; } return r; }); };
+/** Beli rumah. opts.years (5/10/15/20) = KPR: bayar DP (min 20%) + BPHTB + notaris, sisanya jadi utang 'kpr' di S.debts (satu sistem utang). */
+export const housingBuy = (typeId, opts = {}) => { const t = HS.TYPES[typeId]; if (!t) return fail('Tipe hunian tidak dikenal.', 'invalid'); { const d = DC.need(S, docEnv(), DC.REQUIRE.rumah); if (d.length) return fail(d[0], 'docs'); } return homeField(t.region, 'Membeli rumah', 120, () => { const r = HS.buy(HS.ensure(S), hsEnv(), typeId, opts.years != null ? { years: Number(opts.years), dpPct: opts.dpPct != null ? Number(opts.dpPct) : undefined } : {}); if (!r.ok) return r;
+  if (r.kpr) { const id = S.debtSeq++; S.debts.push({ id, kind: 'kpr', name: `KPR ${HS.TYPES[typeId].name}`, principal: r.kpr.principal, remaining: r.kpr.principal, rateYear: r.kpr.rate, monthlyPay: r.kpr.monthly, startDay: dayNow(), unitId: r.unit.id, years: r.kpr.years, missed: 0 }); r.unit.loanId = id;
+    log('properti', `KPR ${unitName(r.unit)}: harga Rp ${fmt(r.quote.price)}, DP Rp ${fmt(r.kpr.dp)} (+ BPHTB & notaris Rp ${fmt(r.quote.tax + r.quote.notary)}), cicilan Rp ${fmt(r.kpr.monthly)}/bln × ${r.kpr.years * 12} bulan (9%/thn).`, -r.due); r.msg = `KPR disetujui: ${HS.TYPES[typeId].name} resmi milikmu. Cicilan Rp ${fmt(r.kpr.monthly)}/bulan selama ${r.kpr.years} tahun. Menunggak ${HS.KPR.foreclose} bulan = rumah disita.`; }
+  else { log('properti', `Membeli ${unitName(r.unit)} Rp ${fmt(r.quote.price)} (+ BPHTB & notaris Rp ${fmt(r.quote.tax + r.quote.notary)}).`, -r.quote.total); r.msg = `${HS.TYPES[typeId].name} resmi milikmu.`; } return r; }); };
+/** Simulasi KPR tanpa membayar: DP, cicilan, total bunga. */
+export const housingKprQuote = (typeId, years, dpPct = HS.KPR.dpMin) => { const q = HS.buyQuote(S.seed, typeId, dayNow()); if (!HS.KPR.tenors.includes(years) || !(dpPct >= HS.KPR.dpMin && dpPct < 1)) return null; const dp = Math.round(q.price * dpPct / 10_000) * 10_000, principal = q.price - dp, monthly = HS.annuity(principal, years); return { price: q.price, dp, upfront: dp + q.tax + q.notary, principal, monthly, months: years * 12, interest: monthly * years * 12 - principal }; };
+export const housingLoan = id => { const u = HS.ensure(S).units.find(x => x.id === id); return u?.loanId ? S.debts.find(d => d.id === u.loanId) || null : null; };
+export const housingLease = id => needUnit(id, region => homeField(region, 'Mencari penyewa', 60, () => { const r = HS.lease(HS.ensure(S), hsEnv(), id); if (r.ok) { log('properti', `Menyewakan ${unitName(r.unit)}: Rp ${fmt(r.rent)}/bulan (bersih Rp ${fmt(r.net)} setelah biaya pengelolaan).`); r.msg = `Unit disewakan Rp ${fmt(r.rent)}/bulan (bersih Rp ${fmt(r.net)}).`; } return r; }));
+export const housingEndLease = id => needUnit(id, region => homeField(region, 'Menghentikan sewa penyewa', 30, () => { const r = HS.endLease(HS.ensure(S), hsEnv(), id); if (r.ok) { log('properti', `Penyewaan ${unitName(r.unit)} dihentikan.`); r.msg = 'Penyewa dilepas. Unit kosong lagi.'; } return r; }));
+export const housingSell = id => needUnit(id, region => homeField(region, 'Menjual rumah', 120, () => { const h = HS.ensure(S), u0 = h.units.find(x => x.id === id), debt = u0 && housingLoan(id), owe = debt ? Math.ceil(debt.remaining) : 0;
+  if (debt && HS.sellQuote(u0, dayNow()).net < owe) return { ok: false, error: `Hasil jual bersih (Rp ${fmt(HS.sellQuote(u0, dayNow()).net)}) tidak cukup melunasi KPR (Rp ${fmt(owe)}). Bayar sebagian KPR di menu Utang dulu.`, code: 'loan' };
+  const r = HS.sell(h, hsEnv(), id); if (r.ok) { if (debt) { S.debts = S.debts.filter(d => d.id !== debt.id); spend(owe, 'pelunasan_kpr'); log('properti', `KPR ${debt.name} dilunasi dari hasil jual Rp ${fmt(owe)}.`, -owe); }
+    log('properti', `Menjual ${unitName(r.unit)}: bersih Rp ${fmt(r.quote.net)} (biaya jual Rp ${fmt(r.quote.fee)})${owe ? `, setelah KPR Rp ${fmt(owe)} tersisa Rp ${fmt(r.quote.net - owe)}` : ''}.`, r.quote.net); r.msg = `Terjual bersih Rp ${fmt(r.quote.net - owe)}${owe ? ' (setelah pelunasan KPR)' : ''}.`; } return r; }));
+export const housingEndRent = id => needUnit(id, region => homeField(region, 'Mengakhiri sewa', 60, () => { const r = HS.endRent(HS.ensure(S), hsEnv(), id); if (r.ok) { log('properti', `Sewa diakhiri: deposit kembali Rp ${fmt(r.refund)}${r.damage ? ` (potongan kerusakan Rp ${fmt(r.damage)})` : ''}${r.arrears ? `, tunggakan Rp ${fmt(r.arrears)}` : ''}.`, r.refund); r.msg = `Sewa diakhiri. Deposit kembali Rp ${fmt(r.refund)}.`; } return r; }));
+export const housingMaintain = id => needUnit(id, region => homeField(region, 'Merawat rumah', 90, () => { const r = HS.maintain(HS.ensure(S), hsEnv(), id); if (r.ok) { log('properti', `Perawatan rumah Rp ${fmt(r.cost)} — kondisi ${Math.round(r.cond)}%.`, -r.cost); r.msg = `Perawatan selesai (Rp ${fmt(r.cost)}).`; } return r; }));
+export const housingRenovate = (id, room) => needUnit(id, region => homeField(region, `Merenovasi ${HS.ROOMS[room]?.label?.toLowerCase() || 'rumah'}`, 240, () => { const r = HS.renovate(HS.ensure(S), hsEnv(), id, room); if (r.ok) { log('properti', `Renovasi ${HS.ROOMS[room].label} → ${r.label}: Rp ${fmt(r.cost)}.`, -r.cost); r.msg = `${HS.ROOMS[room].label} direnovasi (${r.label}).`; } return r; }));
+export const housingFurnish = (id, furnId) => needUnit(id, region => homeField(region, 'Memasang perabot', 60, () => { const r = HS.furnish(HS.ensure(S), hsEnv(), id, furnId); if (r.ok) { log('properti', `Memasang ${r.item}: Rp ${fmt(r.cost)}.`, -r.cost); r.msg = `${r.item} terpasang.`; } return r; }));
+/** Pindah tinggal. id=null → kembali ke rumah keluarga (wilayah asal). Alamat game ikut berpindah (satu alamat, riwayat tersimpan). */
+export function housingMove(id) {
+  const h = HS.ensure(S), target = id == null ? AD.regionIdOf(P) : unitRegion(id); if (!target) return fail('Hunian tidak ditemukan.', 'invalid');
+  return homeField(target, 'Pindahan', 120, () => {
+    const from = homeRegion(), r = HS.moveTo(h, hsEnv(), id, from); if (!r.ok) return r;
+    const loc = AD.ofBuilding('home', P, r.region).locId; if (AD.current(S, P)?.locId !== loc) { const m = AD.moveTo(S, P, loc, dayNow()); if (!m.ok) { h.live = null; return { ok: false, error: m.error, code: 'address' }; } }
+    log('properti', `Pindah ke ${r.family ? 'rumah keluarga' : unitName(r.unit)}${r.cost ? ` (biaya pindahan Rp ${fmt(r.cost)})` : ''}.`, r.cost ? -r.cost : null, { src: 'address' }); r.msg = `Kamu sekarang tinggal di ${AD.current(S, P).text}.`; return r;
+  });
+}
+/** Tanah milik (investasi) yang bisa dibangun: dari kepemilikan tanah aktif. */
+export function landSites() {
+  const h = HS.ensure(S); return S.invest.holdings.filter(x => x.cat === 'tanah' && x.status === 'aktif').map(x => { const it = instrument('tanah', x.iid), city = (it.location || '').split(',')[0].trim();
+    return { iid: x.iid, hid: x.hid, name: `Tanah ${it.location}`, location: it.location, area: it.area, region: regionOfCity(city), locked: HS.landLocked(h, x.iid), build: h.builds.find(b => b.iid === x.iid) || null, unit: h.units.find(u => u.landIid === x.iid) || null }; });
+}
+export function housingBuild(iid, typeId) {
+  const land = landSites().find(x => x.iid === iid); if (!land) return fail('Kamu belum memiliki tanah itu.', 'invalid');
+  return homeField(land.region, 'Mengurus izin & kontraktor bangunan', 90, () => { const r = HS.startBuild(HS.ensure(S), hsEnv(), { iid: land.iid, region: land.region, area: land.area }, typeId); if (r.ok) { log('properti', `Mulai membangun ${HS.TYPES[typeId].name} di ${land.name}: Rp ${fmt(r.total)} (bangun + izin PBG), selesai hari ke-${r.build.endDay + 1}.`, -r.total); r.msg = `Pembangunan dimulai — selesai sekitar hari ke-${r.build.endDay + 1}.`; } return r; });
+}
+export const housingAlerts = () => HS.alerts(HS.ensure(S), dayNow());
+export const housingLive = () => HS.liveUnit(HS.ensure(S));
+function housingDay(d, monthEnd) {
+  const h = HS.ensure(S); HS.dayTick(h);
+  for (const u of HS.buildTick(h, d)) log('properti', `Pembangunan ${unitName(u)} selesai — rumah barumu siap ditempati (menu Hunian).`);
+  if (monthEnd) for (const e of HS.monthTick(h, d, (a, c) => spend(a, c), (a, c) => earn(a, c))) { log(['pbb', 'sewa', 'sewa_masuk'].includes(e.kind) ? 'properti' : 'peringatan', e.text, e.amount ? (e.kind === 'sewa_masuk' ? e.amount : -e.amount) : null);
+    if (e.kind === 'usir' && e.wasLive) { const loc = AD.ofBuilding('home', P, AD.regionIdOf(P)).locId; if (AD.current(S, P)?.locId !== loc) AD.moveTo(S, P, loc, d); } }
+}
+// ————————————————————— Pertanian, peternakan, perikanan (Poin 7) —————————————————————
+export const farm = () => FM.ensure(S);
+const farmEnv = () => ({ seed: S.seed, eco: S.economy, day: dayNow(), remote: regionNow() !== FC.FARM_REGION, pay: (a, c) => spend(a, c), earn: (a, c) => earn(a, c) });
+const farmRes = (r, msg) => r.ok ? ok(msg || 'Berhasil.', r) : fail(r.error, r.code || 'error');
+/** Pekerjaan lapangan: harus berada di Pedesaan, memakan waktu & tenaga (aktivitas Core), tidak bentrok jam tidur/sekolah/kerja. */
+function farmField(label, min, fn) {
+  if (regionNow() !== FC.FARM_REGION) return fail('Pekerjaan lapangan dilakukan langsung di Pedesaan (Kampung). Naik bus dari terminal.', 'away');
+  const why = NE.blockedReason() || NE.overlapReason(min); if (why) return fail(why, 'busy');
+  const r = fn(); if (!r.ok) return fail(r.error, r.code || 'error');
+  NE.start({ kind: 'kerja', label, min, fx: { energy: -Math.round(min / 8), hygiene: -Math.round(min / 10) } }); addXp(2);
+  return ok(`${label} — ${min} menit game.`, r);
+}
+export const farmBuyFacility = (kind, tenure) => farmRes(FM.addFacility(farm(), farmEnv(), kind, tenure), 'Fasilitas ditambahkan.');
+export const farmPlant = (plotId, cropId) => farmField(`Menanam ${FC.CROPS[cropId]?.name || ''}`.trim(), 60, () => FM.plantCrop(farm(), farmEnv(), plotId, cropId));
+export const farmCare = (plotId, what) => farmField(({ siram: 'Menyiram tanaman', pupuk: 'Memupuk lahan', semprot: 'Menyemprot hama' })[what] || 'Merawat tanaman', what === 'siram' ? 20 : 40, () => FM.careCrop(farm(), farmEnv(), plotId, what));
+export const farmHarvest = plotId => farmField('Memanen', 90, () => FM.harvestPlot(farm(), farmEnv(), plotId));
+export const farmBuyInput = (id, qty) => farmRes(FM.buyInput(farm(), farmEnv(), id, qty), 'Bahan dibeli.');
+export const farmBuyAnimals = (sp, qty, houseId) => farmRes(FM.buyAnimals(farm(), farmEnv(), sp, qty, houseId), 'Hewan dibeli.');
+export const farmHerdCare = (herdId, what) => farmField(({ bersih: 'Membersihkan kandang/kolam', obati: 'Mengobati ternak', vaksin: 'Memvaksin ternak' })[what] || 'Merawat ternak', 30, () => FM.careHerd(farm(), farmEnv(), herdId, what));
+export const farmSellHerd = (herdId, qty, mode) => farmRes(FM.sellHerd(farm(), farmEnv(), herdId, qty, mode), 'Transaksi ternak selesai.');
+export const farmSell = (item, qty, channel) => farmRes(FM.sellProduct(farm(), farmEnv(), item, qty, channel), 'Hasil tani terjual.');
+export const farmProcess = (recipe, qty) => farmRes(FM.processProduct(farm(), farmEnv(), recipe, qty), 'Pengolahan dimulai.');
+export const farmHire = on => { const r = FM.setHired(farm(), on); log('bisnis', on ? `Menyewa buruh tani (Rp ${fmt(FC.HIRE_DAILY)}/hari).` : 'Buruh tani diberhentikan.'); return farmRes(r, on ? 'Buruh tani bekerja.' : 'Buruh tani berhenti.'); };
+export const farmAlerts = () => FM.alerts(farm(), dayNow());
+/** Rantai pasok: hasil tani → bahan baku usaha pemain (nilai pasar, tanpa kas keluar kecuali ongkir; kapasitas gudang & risiko rusak berlaku). */
+export function farmToBusiness(bid, item, qty) {
+  const F = farm(), b = bizOf(bid), cat = b && catalogById(b.typeId), p = FC.PRODUCTS[item]; qty = Number(qty);
+  if (!b || b.status === 'tutup') return fail('Usaha tidak ditemukan.', 'invalid'); if (!cat.stockBased) return fail(`${cat.name} tidak memakai stok barang.`, 'invalid');
+  if (!p || !(FC.ACCEPT[b.typeId] || []).includes(item)) return fail(`${cat.name} tidak memakai ${p ? p.name.toLowerCase() : 'barang itu'} sebagai bahan.`, 'invalid');
+  if (!(qty > 0)) return fail('Jumlah harus positif.', 'invalid'); if ((F.store[item] || 0) + 1e-9 < qty) return fail(`Stok ${p.name.toLowerCase()} di gudang hasil kurang.`, 'stock');
+  const value = Math.round(qty * FM.priceOf(S.seed, S.economy, item, dayNow())), units = Math.floor(value / cat.unitCost); if (units < 1) return fail('Jumlah terlalu kecil untuk menjadi 1 unit stok usaha.', 'invalid');
+  const space = LG.freeSpace(cat, b); if (units > space) return fail(`Gudang ${cat.name} hanya muat ${space} ${cat.unit} lagi.`, 'capacity');
+  const h = LG.HOP[LG.routeTier(FC.FARM_LOC, FC.FARM_REGION, b.location)], freight = Math.max(1, Math.round(value * h.freight));
+  if (!spend(freight, 'stok_bisnis')) return fail(`Saldo tidak cukup untuk ongkir Rp ${fmt(freight)}.`, 'funds');
+  F.store[item] = +(F.store[item] - qty).toFixed(2); if (F.store[item] <= 0) delete F.store[item];
+  b.pending.push({ qty: units, cost: value + freight, goods: value, freight, dr: Math.min(0.2, h.dmg * 1.18), arriveDay: dayNow() + 1 + h.days, supplier: 'farm', internal: true });
+  log('bisnis', `Kirim ${qty} ${p.unit} ${p.name.toLowerCase()} dari kebun/ternak ke ${cat.name} (= ${units} ${cat.unit}; ongkir Rp ${fmt(freight)}; tiba ±${1 + h.days} hari).`, -freight);
+  return ok(`Terkirim: ${units} ${cat.unit} stok, ongkir Rp ${fmt(freight)}.`, { units, value, freight });
+}
+/** Hasil tani → stok produk Seller Center (server). Hanya produk bermodal Rp0 (barang hasil sendiri) agar tidak dibayar dua kali. Stok gudang dikurangi dulu, dikembalikan bila server menolak. */
+export async function farmToSeller(prodId, item, qty) {
+  const F = farm(), p = FC.PRODUCTS[item]; qty = Math.floor(Number(qty));
+  if (!p) return fail('Hasil tani tidak dikenal.', 'invalid'); if (!(qty >= 1) || qty > 5000) return fail('Jumlah kirim 1–5.000 (bilangan bulat).', 'invalid');
+  if ((F.store[item] || 0) + 1e-9 < qty) return fail(`Stok ${p.name.toLowerCase()} di gudang hasil kurang.`, 'stock');
+  let list; try { list = await get('/api/sell/products'); } catch { return fail('Seller Center tidak dapat dihubungi.', 'network'); }
+  const pr = list && list.ok && (list.items || []).find(x => x.id === prodId); if (!pr) return fail('Produk Seller Center tidak ditemukan. Buat produknya dulu di Seller Center.', 'invalid');
+  if (pr.cost > 0) return fail(`Produk "${pr.name}" bermodal Rp ${fmt(pr.cost)}/unit: menambah stok akan memotong saldo lagi. Ubah modal produk ke Rp 0 (barang hasil sendiri) dulu.`, 'cost');
+  F.store[item] = +(F.store[item] - qty).toFixed(2); if (F.store[item] <= 0) delete F.store[item];
+  let r; try { r = await post(`/api/sell/product/${encodeURIComponent(prodId)}/stock`, { add: qty, idem: `farm-${S.charId || 'x'}-${dayNow()}-${(F.shipSeq = (F.shipSeq || 0) + 1)}` }); } catch { r = null; }
+  if (!r || !r.ok) { F.store[item] = +((F.store[item] || 0) + qty).toFixed(2); return fail((r && r.error) || 'Seller Center menolak penambahan stok.', 'server'); }
+  log('bisnis', `Kirim ${qty} ${p.unit} ${p.name.toLowerCase()} dari kebun/ternak ke stok Seller Center (${pr.name}).`, 0);
+  return ok(`Stok "${pr.name}" bertambah ${qty}.`, { qty, product: pr.name });
+}
+function farmDay(d) {
+  const F = FM.ensure(S); if (F.last != null && d <= F.last) return; const from = F.last == null ? d : Math.max(F.last + 1, d - 59);
+  for (let x = from; x <= d; x++) {
+    const monthEnd = domOf(x + 1) === 1, r = FM.simulateDay(F, { seed: S.seed, eco: S.economy, day: x, monthEnd });
+    if (r.cashIn > 0) { earn(r.cashIn, 'tani_wisata'); F.stats.revenue += r.cashIn; }
+    if (r.wage > 0) { forceSpend(r.wage, 'tani_upah', 'upah buruh tani'); F.stats.cost += r.wage; }
+    if (r.rent > 0) { if (S.player.balance >= r.rent) { spend(r.rent, 'tani_sewa'); F.stats.cost += r.rent; } else { const n = FM.reclaimRented(F, x); log('bisnis', `Sewa lahan Rp ${fmt(r.rent)} tidak terbayar; ${n} petak dikembalikan ke pemilik.`, 0); } }
+    if (x === d) { for (const t of r.events.slice(0, 6)) log('bisnis', t); if (r.pets > 0) { const m = Math.min(3, Math.round(r.petMood * 10) / 10); NE.applyFx({ mood: m, stress: -Math.min(2, m * 0.6) }); } }
+  }
+}
+/** Pajak usaha (PPh final 0,5% omzet, bebas s.d. Rp500 jt/tahun): dicatat tiap akhir bulan sebagai pengeluaran 'pajak'. */
+
+// ——— ADM (V3): dokumen berstatus — KTP, KK, NPWP, ijazah (legalisir), ringkasan SIM/STNK ———
+const docEnv = () => ({ legacy: dayNow() > 0 || (S.activity?.length || 0) > 0, seed: S.seed, day: dayNow(), age: ageYears(), locId: AD.current(S, P)?.locId ?? null, pay: (a, c) => spend(a, c), records: EDU?.records || [],
+  sims: { C: VH.ensure(S).sim.C ?? null, A: VH.ensure(S).sim.A ?? null }, stnk: VH.ensure(S).owned.map(v => ({ id: v.id, name: VH.VEHICLES[v.type].name, until: v.stnkUntil })) });
+// ————————————————————— Utilitas listrik/air & jalan (UTL-001) —————————————————————
+const utLive = () => { const h = HS.ensure(S), u = HS.liveUnit(h); return u && HS.TYPES[u.typeId] ? u : null; };
+const utEnv = (day = dayNow()) => { const region = homeRegion(), pl = WC.planOf(S.seed, day), lu = utLive(); return { seed: S.seed, day, hour: secOfDay() / 3600, month: Math.floor(day / 30), region, rain: pl.kind === 'hujan-lebat', dry: WC.seasonOf(day) === 'kemarau', unitId: lu ? lu.id : 'keluarga', pay: (a, c) => spend(a, c) }; };
+/** Semua unit yang ditagih bulan ini: hunian yang ditinggali (atau rumah keluarga), unit milik/sewa yang kosong (abonemen), dan usaha yang buka. Unit yang disewakan: penyewa membayar. */
+function utUnits(month, d) {
+  const h = HS.ensure(S), live = utLive(), list = [];
+  if (live) list.push({ id: live.id, name: unitName(live), kind: 'live', m2: HS.TYPES[live.typeId].m2, furn: Array.isArray(live.furn) ? live.furn : Object.keys(live.furn || {}).filter(k => (live.furn || {})[k]) });
+  else list.push({ id: 'keluarga', name: `Rumah keluarga (${REGIONS[homeRegion()].wilayah})`, kind: 'family', m2: UT.FAMILY.m2, furn: [] });
+  for (const u of h.units) if (u !== live && HS.TYPES[u.typeId] && !u.lease) list.push({ id: u.id, name: unitName(u), kind: 'vacant' });
+  for (const b of S.businesses) { if (b.status !== 'buka') continue; const cat = catalogById(b.typeId); list.push({ id: 'biz:' + b.bid, name: `Usaha ${cat.name}`, kind: 'biz', usage: UT.bizUsage(S.seed, b.bid, cat.sector, b.staff, month), frac: Math.min(1, Math.max(0, (d - (b.openedDay ?? 0) + 1) / 30)) }); }
+  return list;
+}
+function utilitiesDay(d, monthEnd) {
+  const env = { ...utEnv(d + 1), day: d + 1, hour: 0 };
+  const lu = utLive(), month = Math.floor(d / 30); UT.occupy(S, lu ? lu.id : 'keluarga', month);
+  if (monthEnd) for (const unit of utUnits(month, d)) for (const b of UT.issue(S, { ...env, month }, unit)) log('utilitas', `Tagihan ${UT.SERVICES[b.svc].name} ${b.unitName}${b.kind === 'vacant' ? ' (abonemen unit kosong)' : b.kind === 'family' ? ' (patungan ' + Math.round(UT.FAMILY.share * 100) + '%)' : ''}: ${b.usage} ${UT.SERVICES[b.svc].unit}, Rp ${b.amount.toLocaleString('id-ID')} (jatuh tempo hari ke-${b.due + 1}).`);
+  for (const e of UT.settle(S, env)) log('peringatan', e.text);
+  const rainOf = region => WC.planOf(S.seed, d + 1).kind === 'hujan-lebat' || (WC.planOf(S.seed, d + 1).rainy && region === 'pedesaan');
+  for (const e of RD.dayTick(S, { seed: S.seed, day: d + 1, rainOf, trafficBase: VH.REGION_TRAFFIC })) log('jalan', e.text);
+}
+export const utilStatus = () => UT.status(S, utEnv());
+export const utilAlerts = () => [...UT.alerts(S, utEnv()), ...RD.alerts(S, utEnv())];
+export const utilPay = billId => { const r = UT.pay(S, utEnv(), billId); if (!r.ok) return fail(r.error, r.code); log('utilitas', r.msg, -r.total); return ok(r.msg, r); };
+export const utilPayAll = () => { let n = 0, tot = 0, last = null; for (const b of UT.openBills(S).slice()) { const r = UT.pay(S, utEnv(), b.id); if (!r.ok) { last = r; break; } n++; tot += r.total; log('utilitas', r.msg, -r.total); } if (!n && last) return fail(last.error, last.code); if (!n) return fail('Tidak ada tagihan.', 'invalid'); return ok(`${n} tagihan dibayar (Rp ${tot.toLocaleString('id-ID')}).`, { n, total: tot }); };
+export const roadStatus = () => RD.status(S, utEnv());
+export const tolInfo = kind => { const t = RD.tolInfo(S, kind); return { ok: t.ok, why: t.why, cond: t.cond, label: t.label, perKm: t.perKm, quote: km => t.fee(km) }; };
+export const roadReport = region => { const r = RD.report(S, utEnv(), region); if (!r.ok) return fail(r.error, r.code); log('jalan', r.msg); return ok(r.msg, r); };
+function docsDay(d) { const n = DC.settle(S, { ...docEnv(), day: d + 1 }); if (n) log('dokumen', `${n} dokumen/legalisir selesai diproses.`, null, { src: 'docs' }); }
+export const docsList = () => DC.list(S, docEnv());
+export const docStatus = id => DC.statusOf(S, docEnv(), id);
+export const docApply = id => { const env = docEnv(), c = DC.DOCS[id]; if (!c) return fail('Dokumen tidak dikenal.', 'invalid'); if (regionNow() !== homeRegion()) return fail(`Urus dokumen di ${REGIONS[homeRegion()].wilayah} (wilayah tempat tinggal).`, 'away');
+  const why = NE.blockedReason() || NE.overlapReason(45); if (why) return fail(why, 'busy'); const r = DC.apply(S, env, id); if (!r.ok) return fail(r.error, r.code);
+  NE.start({ kind: 'kerja', label: `Mengurus ${c.name}`, min: 45, fx: { energy: -2 } }); log('dokumen', r.msg, r.fee ? -r.fee : null, { src: 'docs', data: { id } }); return ok(r.msg, r); };
+export const docLegalize = recordId => { const why = NE.blockedReason() || NE.overlapReason(30); if (why) return fail(why, 'busy'); const r = DC.legalize(S, docEnv(), recordId); if (!r.ok) return fail(r.error, r.code);
+  NE.start({ kind: 'kerja', label: 'Legalisir ijazah', min: 30, fx: { energy: -1 } }); log('dokumen', r.msg, -r.fee, { src: 'docs', data: { recordId } }); return ok(r.msg, r); };
+/** PPh 21 gaji bulanan: tarif progresif + tambahan 20% bila belum punya NPWP (usia ≥18). */
+export const payrollTax = gross => { const base = BR.pph21(gross), extra = Math.round(base * DC.surcharge(S, docEnv(), 'pph21')); return { base, extra, pph: base + extra }; };
+export const docSurcharge = kind => DC.surcharge(S, docEnv(), kind);
+function bizTax(d, monthEnd) {
+  if (!monthEnd) return;
+  for (const b of S.businesses) { if (b.status !== 'buka') continue; const t0 = BR.settle(b), sc = t0 > 0 ? Math.round(t0 * DC.surcharge(S, docEnv(), 'bizTax')) : 0, t = t0 + sc; if (t > 0) { forceSpend(t, 'pajak', `pajak usaha ${catalogById(b.typeId).name}`); log('pajak', `PPh final usaha ${catalogById(b.typeId).name}: Rp ${fmt(t)} (0,5% omzet di atas Rp ${fmt(BR.TAX.freeYear)}/tahun)${sc ? ` — termasuk tambahan Rp ${fmt(sc)} karena tidak punya NPWP` : ''}.`, -t); } }
+}
 function businessDay(d) {
   const wd = weekdayOf(d), busy = ownerBusy();
   for (const b of S.businesses) {
     if (b.status !== 'buka') continue;
     const cat = catalogById(b.typeId);
-    const rec = simulateBusinessDay(b, S.economy, S.seed, d, wd, busy);
+    b.utilFactor = UT.bizCutFactor(S, b.bid);
+    const rec = simulateBusinessDay(b, S.economy, S.seed, d, wd, busy); BR.accrue(b, d, rec.revenue);
+    if (b.permitDay != null && d === b.permitDay) log('bisnis', `Izin usaha ${cat.name} terbit — mulai berjualan.`);
+    if (b.permitUntil != null && d === b.permitUntil - BR.PERMIT_WARN_DAYS) log('bisnis', `Izin usaha ${cat.name} habis ${BR.PERMIT_WARN_DAYS} hari lagi — perpanjang (Rp ${fmt(BR.renewalFee(cat))}).`);
+    if (b.permitUntil != null && d === b.permitUntil) log('bisnis', `Izin usaha ${cat.name} HABIS — berjualan berhenti sampai diperpanjang.`);
     if (rec.profit >= 0) earn(Math.round(rec.profit), 'bisnis'); else forceSpend(Math.round(-rec.profit), 'bisnis_rugi', `operasional ${cat.name}`);
+    if (rec.damaged > 0) log('bisnis', `${cat.name}: ${rec.damaged} ${cat.unit} rusak/hilang di perjalanan (rugi Rp ${fmt(rec.transitLoss)}).`);
     addXp(4 + (rec.profit > 0 ? 2 : 0)); if (b.rating >= 4) rep(0.08);
     if (rec.lost > rec.sold * 0.3 && rec.demand > 1) log('bisnis', `${cat.name}: ${rec.lost} ${cat.unit} permintaan tidak terlayani (${cat.stockBased && b.stock < 1 ? 'stok habis' : 'kapasitas penuh'}).`);
-    if (b._autoOrder) { const qty = b._autoOrder; b._autoOrder = null; const r = restock(b.bid, qty, b.supplier); if (!r.ok) log('bisnis', `Restock otomatis ${cat.name} gagal: ${r.error}`); }
+    if (b._autoOrder) { const qty = Math.min(b._autoOrder, LG.freeSpace(cat, b)); b._autoOrder = null; const r = qty > 0 ? restock(b.bid, qty, b.supplier) : { ok: true }; if (!r.ok) log('bisnis', `Restock otomatis ${cat.name} gagal: ${r.error}`); }
   }
 }
 
@@ -893,15 +1177,19 @@ function debtsMonth(d) {
     if (debt.remaining <= 0) continue;
     const interest = debt.remaining * debt.rateYear / 12;
     const pay = Math.min(debt.monthlyPay, debt.remaining + interest);
-    if (S.player.balance >= pay) { S.player.balance -= pay; addTo('expense', 'cicilan', pay); debt.remaining = debt.remaining + interest - pay; log('utang', `Cicilan ${debt.name}.`, -pay); }
-    else { debt.remaining += interest * 1.5; rep(-2); log('utang', `Cicilan ${debt.name} gagal dibayar — denda & reputasi turun.`); }
+    if (S.player.balance >= pay) { S.player.balance -= pay; addTo('expense', 'cicilan', pay); debt.remaining = debt.remaining + interest - pay; if (debt.missed) debt.missed = 0; log('utang', `Cicilan ${debt.name}.`, -pay); }
+    else { debt.remaining += interest * 1.5; rep(-2); log('utang', `Cicilan ${debt.name} gagal dibayar — denda & reputasi turun.`);
+      if (debt.kind === 'kpr') { debt.missed = (debt.missed || 0) + 1;
+        if (debt.missed >= HS.KPR.foreclose) { const f = HS.foreclose(HS.ensure(S), debt.unitId); debt.remaining = 0; if (f) { log('peringatan', `Bank menyita ${unitName(f.unit)} karena KPR menunggak ${debt.missed} bulan — DP hangus, sisa utang dihapus.`); rep(-5); if (f.wasLive) { const loc = AD.ofBuilding('home', P, AD.regionIdOf(P)).locId; if (AD.current(S, P)?.locId !== loc) AD.moveTo(S, P, loc, d); } } }
+        else log('peringatan', `KPR menunggak ${debt.missed} bulan. Disita bila mencapai ${HS.KPR.foreclose} bulan.`); } }
     if (debt.remaining < 1) debt.remaining = 0;
   }
   S.debts = S.debts.filter(x => x.remaining > 0);
 }
 export function repayDebt(id, amount) {
   const d = S.debts.find(x => x.id === id); if (!d) return fail('Utang tidak ditemukan.');
-  const a = Math.min(amount, d.remaining); if (!spend(a, 'cicilan')) return fail('Saldo tidak cukup.', 'funds');
+  amount = Number(amount); if (!Number.isFinite(amount) || amount < 1) return fail('Jumlah pembayaran harus lebih dari 0.', 'invalid');
+  const a = Math.min(Math.round(amount), d.remaining); if (!spend(a, 'cicilan')) return fail('Saldo tidak cukup.', 'funds');
   d.remaining -= a; if (d.remaining < 1) S.debts = S.debts.filter(x => x.id !== id); log('utang', `Pelunasan ${d.name}.`, -a); return ok('Pembayaran utang tercatat.');
 }
 
@@ -921,8 +1209,9 @@ export function netWorth() {
   const bank = fa.filter(a => a.kind === 'bank').reduce((s, a) => s + a.balance, 0), wallets = fa.filter(a => a.kind === 'wallet').reduce((s, a) => s + a.balance, 0);
   const credit = fa.filter(a => a.kind === 'credit').reduce((s, a) => s + a.balance, 0);
   const debts = S.debts.reduce((s, d) => s + d.remaining, 0) + credit;
-  const totalAssets = cash + bank + wallets + tr + iv + bz;
-  return { cash, bank, wallets, credit, trading: tr, invest: iv, business: bz, debts, totalAssets, net: totalAssets - debts };
+  const d = dayNow(), farm = FM.farmValue(FM.ensure(S), S.seed, S.economy, d), vehicle = VH.worth(VH.ensure(S), d), housing = HS.netWorth(HS.ensure(S), d); // aset sistem Poin 7/9/10 ikut kekayaan bersih
+  const totalAssets = cash + bank + wallets + tr + iv + bz + farm + vehicle + housing;
+  return { cash, bank, wallets, credit, trading: tr, invest: iv, business: bz, farm, vehicle, housing, debts, totalAssets, net: totalAssets - debts };
 }
 
 // ————————————————————————— util —————————————————————————
@@ -931,11 +1220,13 @@ const fail = (error, code = 'error') => ({ ok: false, error, code });
 export const fmt = n => Math.round(n).toLocaleString('id-ID');
 export function fmtQty(a, units) { return a.class === 'saham' ? `${Math.round(units / a.lot).toLocaleString('id-ID')} lot` : `${(+units).toLocaleString('id-ID', { maximumFractionDigits: 4 })} ${a.unit}`; }
 export { NE };
+export { LG, FM, FC, BR, VH, HS, DC };
 export { MARKET_ASSETS, JOB_CATALOG, BUSINESS_CATALOG, LOCATIONS, SUPPLIERS, EVALUATIONS, YOUTUBE, INVEST_STOCKS, INDEX_FUNDS, GOLD, LAND_PLOTS, RENTAL_PROPERTIES, BONDS, DEPOSITS, LAND_COSTS, T as TICKS_PER_DAY, currentQuote, holdingValue, holdingNetSale, instrument, bondPricePct, capacityOf, catalogById };
 
 NE.attach(() => ({
   S, g: () => S.clock.g, day: dayNow, sec: secOfDay, abs: nowSec, schedule: scheduleOf, liveOn: () => !!S.creator?.live, stale: () => stale,
   rainFx: (mode, d, h) => WC.commuteExposure(mode, WC.weatherAt(S.seed, d, h + 0.5)),
+  homeBlock: id => UT.blockReason(S, utEnv(), id), homeBonus: group => HS.multiplierFor(HS.ensure(S), group), vehicleTrip: (dir, d, h, kind) => vehicleTrip(dir, d, h, kind), hasVehicle: kind => VH.ensure(S).owned.some(v => VH.VEHICLES[v.type].kind === kind),
   log, emit, save, ageYears: () => ageYears() ?? 0, finQueue, advance: s => { advanceSeconds(s); emit('tick', { g: S.clock.g }); emit('change'); },
 }));
 const activityAt = g => { const a = S.life?.activity; if (!a) return false; const t0 = (g - G0) * CAL.SEC_PER_TICK; return a.startAbs < t0 + CAL.SEC_PER_TICK && a.endAbs > t0; };
@@ -955,7 +1246,7 @@ function migrate() {
   if (!S.creator) CR.initCreator(S);
   NE.initLife(S); S.fin ||= { outbox: [], payroll: null }; S.fin.outbox ||= []; S.finSeq ||= 0; S.shopSeq ||= 0;
   if (S.youtube) CR.migrateLegacyYoutube(S, dayNow());
-  CT.ensure(S, P); applyIdentity(); AD.ensure(S, P); worldState(); NK.ensure(S); OB.ensure(S); WC.ensure(S); PP.ensure(S); // alamat terstruktur (3D PRD §C1); save lama dimigrasi tanpa mengubah data lain
+  CT.ensure(S, P); applyIdentity(); AD.ensure(S, P); worldState(); NK.ensure(S); OB.ensure(S); WC.ensure(S); PP.ensure(S); FM.ensure(S); VH.ensure(S); HS.ensure(S); DC.ensure(S, docEnv()); UT.ensure(S); RD.ensure(S); // alamat terstruktur (3D PRD §C1); save lama dimigrasi tanpa mengubah data lain
   S.evSeq = Math.max(S.evSeq || 0, ...(S.activity || []).map(a => a.id || 0)); // save lama: ID dilanjutkan, tidak bentrok
 }
 /** Periksa kode pemulihan sebelum berpindah akun: hanya diterima bila akun itu ada dan punya karakter (tidak membuat akun baru diam-diam). */

@@ -10,12 +10,15 @@ const M = require('./market-catalog.cjs');
 const ECON = require('./mp-economy.cjs');
 const SHOP = require('./shop-catalog.cjs');
 const L = require('./life-catalog.cjs');
+const GC = require('./gamecities.cjs');
+const GA = require('./gameaddr.cjs');
+const IDR = require('./identity-rules.cjs');
 
 const DAY = 86400, WARM = 14;
 const mod = (a, n) => ((a % n) + n) % n;
 const parse = (t, d = null) => { if (t == null || t === '') return d; try { return JSON.parse(t); } catch { return d; } };
 const fmtRp = n => 'Rp ' + Math.round(n).toLocaleString('id-ID');
-const CITY_PROV = { 'Pacitan': 'Jawa Timur', 'Malang': 'Jawa Timur', 'Surabaya': 'Jawa Timur', 'Sleman': 'DI Yogyakarta', 'Yogyakarta': 'DI Yogyakarta', 'Semarang': 'Jawa Tengah', 'Bandung': 'Jawa Barat', 'Jakarta Selatan': 'DKI Jakarta' };
+const CITY_PROV = GC.CITY_PROV;
 const GRADE = { reguler: 'Reguler', ekspres: 'Ekspres' };
 
 module.exports = function mountMarket(app, H, F, CM) {
@@ -116,13 +119,14 @@ module.exports = function mountMarket(app, H, F, CM) {
 
   // ————————————————————————— akun —————————————————————————
   const publicAcct = a => ({ username: a.username, name: a.name, email: a.email, phone: a.phone, created: a.created_day, lastLogin: a.last_login, charId: a.char_id });
-  const addrs = (v, m) => db.prepare('SELECT id, label, name, phone, address, city, province, is_default AS isDefault FROM mp_addresses WHERE visitor=? AND market=? ORDER BY is_default DESC, created').all(v, m);
+  // Alamat lama (sebelum alamat game) dikonversi saat dibaca: kota/provinsi asli → fiktif; `legacy` = format belum alamat game (harus diperbarui sebelum checkout).
+  const fixAddr = a => { const city = GC.canonCity(a.city), province = GC.canonProvince(a.province); return { ...a, city, province, legacy: !GA.isGameAddress(city, a.address) || !IDR.PHONE_RE.test(String(a.phone || '')) }; };
+  const addrs = (v, m) => db.prepare('SELECT id, label, name, phone, address, city, province, is_default AS isDefault FROM mp_addresses WHERE visitor=? AND market=? ORDER BY is_default DESC, created').all(v, m).map(fixAddr);
   function validAcct(b, { pw = true } = {}) {
-    const name = String(b.name || '').trim(), user = String(b.username || '').trim().toLowerCase(), email = String(b.email || '').trim().toLowerCase(), phone = String(b.phone || '').replace(/[\s-]/g, '');
+    const name = String(b.name || '').trim(), user = String(b.username || '').trim().toLowerCase(), email = String(b.email || '').trim().toLowerCase(), phone = String(b.phone || '').trim();
     if (name.length < 2 || name.length > 60) return 'Nama lengkap 2–60 karakter.';
     if (!/^[a-z0-9_]{4,20}$/.test(user)) return 'Username 4–20 karakter: huruf kecil, angka, atau garis bawah.';
-    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(email) || email.length > 80) return 'Format email tidak valid.';
-    if (!/^(\+62|62|0)8\d{8,11}$/.test(phone)) return 'Nomor telepon harus nomor seluler Indonesia (mis. 081234567890).';
+    const idc = IDR.checkIdentity({ email, phone }); if (idc.error) return idc.error; // email/nomor HARUS fiktif game (nama@bizsim.test, 0000-1234-5678)
     if (pw && !(typeof b.password === 'string' && b.password.length >= 8 && b.password.length <= 64 && /[A-Za-z]/.test(b.password) && /\d/.test(b.password))) return 'Password minimal 8 karakter dan mengandung huruf serta angka.';
     return null;
   }
@@ -131,7 +135,7 @@ module.exports = function mountMarket(app, H, F, CM) {
     if (address.length < 8 || address.length > 200) return 'Alamat lengkap 8–200 karakter.';
     if (!CITY_PROV[city]) return 'Pilih kota yang dilayani.';
     if (province !== CITY_PROV[city]) return `Provinsi untuk ${city} adalah ${CITY_PROV[city]}.`;
-    return null;
+    return GA.checkAddress(city, address);
   }
   app.get('/api/mp/launcher', (req, res) => {
     const p = need(req, res); if (!p) return; const clk = clkGet(req, p); if (clk.error) return fail(res, clk.error);
@@ -151,8 +155,8 @@ module.exports = function mountMarket(app, H, F, CM) {
       let e = validAcct(b) || validAddr(b); if (e) return fail(res, e);
       const salt = crypto.randomBytes(16).toString('hex'), id = rid('adr'), user = b.username.trim().toLowerCase();
       dbTx(() => {
-        db.prepare('INSERT INTO mp_accounts (visitor, market, username, name, email, phone, pass_hash, pass_salt, char_id, created, created_day, last_login, session) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1)').run(p.visitor, m.id, user, b.name.trim(), b.email.trim().toLowerCase(), String(b.phone).replace(/[\s-]/g, ''), hashPw(b.password, salt), salt, p.charId, now(), clk.day, clk.abs);
-        db.prepare('INSERT INTO mp_addresses (id, visitor, market, label, name, phone, address, city, province, is_default, created) VALUES (?,?,?,?,?,?,?,?,?,1,?)').run(id, p.visitor, m.id, 'Rumah', b.name.trim(), String(b.phone).replace(/[\s-]/g, ''), b.address.trim(), b.city, b.province, now());
+        db.prepare('INSERT INTO mp_accounts (visitor, market, username, name, email, phone, pass_hash, pass_salt, char_id, created, created_day, last_login, session) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1)').run(p.visitor, m.id, user, b.name.trim(), b.email.trim().toLowerCase(), String(b.phone).trim(), hashPw(b.password, salt), salt, p.charId, now(), clk.day, clk.abs);
+        db.prepare('INSERT INTO mp_addresses (id, visitor, market, label, name, phone, address, city, province, is_default, created) VALUES (?,?,?,?,?,?,?,?,?,1,?)').run(id, p.visitor, m.id, 'Rumah', b.name.trim(), String(b.phone).trim(), b.address.trim(), b.city, b.province, now());
         hist(p.visitor, m.id, clk.abs, 'akun', `Akun ${m.name} dibuat (@${user}).`); hist(p.visitor, m.id, clk.abs, 'masuk', 'Masuk ke akun.');
       })();
       res.json({ ok: true, msg: `Akun ${m.name} dibuat. Selamat datang, ${b.name.trim().split(' ')[0]}!` });
@@ -177,7 +181,7 @@ module.exports = function mountMarket(app, H, F, CM) {
   }));
   app.post('/api/mp/:m/profile', handle(({ v, m, a, clk }, req, res) => {
     const b = { ...req.body, username: a.username }; const e = validAcct(b, { pw: false }); if (e) return res.status(400).json({ ok: false, error: e });
-    db.prepare('UPDATE mp_accounts SET name=?, email=?, phone=? WHERE visitor=? AND market=?').run(b.name.trim(), b.email.trim().toLowerCase(), String(b.phone).replace(/[\s-]/g, ''), v, m.id); hist(v, m.id, clk.abs, 'profil', 'Profil diperbarui.'); res.json({ ok: true, msg: 'Profil diperbarui.' });
+    db.prepare('UPDATE mp_accounts SET name=?, email=?, phone=? WHERE visitor=? AND market=?').run(b.name.trim(), b.email.trim().toLowerCase(), String(b.phone).trim(), v, m.id); hist(v, m.id, clk.abs, 'profil', 'Profil diperbarui.'); res.json({ ok: true, msg: 'Profil diperbarui.' });
   }, { clock: 'post' }));
   app.post('/api/mp/:m/password', handle(({ v, m, a, clk }, req, res) => {
     const b = req.body || {}; if (typeof b.old !== 'string' || !crypto.timingSafeEqual(Buffer.from(hashPw(b.old, a.pass_salt), 'hex'), Buffer.from(a.pass_hash, 'hex'))) return res.status(401).json({ ok: false, error: 'Password lama salah.' });
@@ -188,10 +192,10 @@ module.exports = function mountMarket(app, H, F, CM) {
   app.post('/api/mp/:m/address', handle(({ v, m, clk }, req, res) => {
     const b = req.body || {}, op = b.op;
     if (op === 'add' || op === 'update') {
-      const e = validAddr(b) || (String(b.name || '').trim().length < 2 ? 'Nama penerima wajib diisi.' : /^(\+62|62|0)8\d{8,11}$/.test(String(b.phone || '').replace(/[\s-]/g, '')) ? null : 'Nomor telepon penerima tidak valid.'); if (e) return res.status(400).json({ ok: false, error: e });
+      const e = validAddr(b) || (String(b.name || '').trim().length < 2 ? 'Nama penerima wajib diisi.' : IDR.PHONE_RE.test(String(b.phone || '').trim()) ? null : 'Nomor telepon penerima harus nomor game (0000-1234-5678).'); if (e) return res.status(400).json({ ok: false, error: e });
       const n = db.prepare('SELECT COUNT(*) AS n FROM mp_addresses WHERE visitor=? AND market=?').get(v, m.id).n;
-      if (op === 'add') { if (n >= 8) return res.status(400).json({ ok: false, error: 'Maksimal 8 alamat.' }); db.prepare('INSERT INTO mp_addresses (id, visitor, market, label, name, phone, address, city, province, is_default, created) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(rid('adr'), v, m.id, String(b.label || 'Alamat').slice(0, 20), b.name.trim(), String(b.phone).replace(/[\s-]/g, ''), b.address.trim(), b.city, b.province, n === 0 ? 1 : 0, now()); hist(v, m.id, clk.abs, 'alamat', `Alamat ${b.city} ditambahkan.`); }
-      else { const r = db.prepare('UPDATE mp_addresses SET label=?, name=?, phone=?, address=?, city=?, province=? WHERE id=? AND visitor=? AND market=?').run(String(b.label || 'Alamat').slice(0, 20), b.name.trim(), String(b.phone).replace(/[\s-]/g, ''), b.address.trim(), b.city, b.province, b.id, v, m.id); if (!r.changes) return res.status(404).json({ ok: false, error: 'Alamat tidak ditemukan.' }); hist(v, m.id, clk.abs, 'alamat', 'Alamat diperbarui.'); }
+      if (op === 'add') { if (n >= 8) return res.status(400).json({ ok: false, error: 'Maksimal 8 alamat.' }); db.prepare('INSERT INTO mp_addresses (id, visitor, market, label, name, phone, address, city, province, is_default, created) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(rid('adr'), v, m.id, String(b.label || 'Alamat').slice(0, 20), b.name.trim(), String(b.phone).trim(), b.address.trim(), b.city, b.province, n === 0 ? 1 : 0, now()); hist(v, m.id, clk.abs, 'alamat', `Alamat ${b.city} ditambahkan.`); }
+      else { const r = db.prepare('UPDATE mp_addresses SET label=?, name=?, phone=?, address=?, city=?, province=? WHERE id=? AND visitor=? AND market=?').run(String(b.label || 'Alamat').slice(0, 20), b.name.trim(), String(b.phone).trim(), b.address.trim(), b.city, b.province, b.id, v, m.id); if (!r.changes) return res.status(404).json({ ok: false, error: 'Alamat tidak ditemukan.' }); hist(v, m.id, clk.abs, 'alamat', 'Alamat diperbarui.'); }
     } else if (op === 'default') {
       const r = db.prepare('SELECT id FROM mp_addresses WHERE id=? AND visitor=? AND market=?').get(b.id, v, m.id); if (!r) return res.status(404).json({ ok: false, error: 'Alamat tidak ditemukan.' });
       db.prepare('UPDATE mp_addresses SET is_default=CASE WHEN id=? THEN 1 ELSE 0 END WHERE visitor=? AND market=?').run(b.id, v, m.id); hist(v, m.id, clk.abs, 'alamat', 'Alamat utama diubah.');
@@ -224,8 +228,9 @@ module.exports = function mountMarket(app, H, F, CM) {
     if (detail) Object.assign(out, { desc: p.desc, weightG: p.weightG, dim: p.dim, variants: p.variants, quality: p.quality, unitQty: p.unitQty, use: p.use, etaEks: etaDays(km, 'ekspres'), km, since: sl.since });
     return out;
   }
-  const ctxOf = (c, city) => ({ game: c.p.game, day: c.clk.day, city: city || defaultCity(c.v, c.m.id, c.p), sm: stockMap(c.v), wish: new Set(db.prepare('SELECT listing FROM mp_wishlist WHERE visitor=? AND market=?').all(c.v, c.m.id).map(r => r.listing)) });
-  const defaultCity = (v, m, p) => db.prepare('SELECT city FROM mp_addresses WHERE visitor=? AND market=? AND is_default=1').get(v, m)?.city || p.profile.city;
+  const ctxOf = (c, city) => ({ game: c.p.game, day: c.clk.day, city: city || defaultCityC(c.v, c.m.id, c.p), sm: stockMap(c.v), wish: new Set(db.prepare('SELECT listing FROM mp_wishlist WHERE visitor=? AND market=?').all(c.v, c.m.id).map(r => r.listing)) });
+  const defaultCity = (v, m, p) => db.prepare('SELECT city FROM mp_addresses WHERE visitor=? AND market=? AND is_default=1').get(v, m)?.city;
+  const defaultCityC = (v, m, p) => GC.canonCity(defaultCity(v, m, p) || p.profile.city);
   const norm = s => String(s || '').toLowerCase();
   // Pasar & event (P9): statistik kompetisi antar marketplace, event aktif, dan aktivitas NPC — semua dihitung server dari hari simulasi dan ekonomi save.
   app.get('/api/mp/:m/pasar', handle((c, req, res) => {
@@ -354,8 +359,9 @@ module.exports = function mountMarket(app, H, F, CM) {
     const { p, m, v, clk } = c; const age = ageAt(p.profile, clk.day);
     const rows = db.prepare('SELECT listing, variant, qty FROM mp_cart WHERE visitor=? AND market=? AND selected=1 ORDER BY created').all(v, m.id);
     if (!rows.length) throw Object.assign(new Error(), { user: 'Pilih minimal satu produk di keranjang.' });
-    const addr = db.prepare('SELECT * FROM mp_addresses WHERE id=? AND visitor=? AND market=?').get(b.address, v, m.id) || db.prepare('SELECT * FROM mp_addresses WHERE visitor=? AND market=? AND is_default=1').get(v, m.id);
+    const addr0 = db.prepare('SELECT * FROM mp_addresses WHERE id=? AND visitor=? AND market=?').get(b.address, v, m.id) || db.prepare('SELECT * FROM mp_addresses WHERE visitor=? AND market=? AND is_default=1').get(v, m.id), addr = addr0 && fixAddr(addr0);
     if (!addr) throw Object.assign(new Error(), { user: 'Tambahkan alamat pengiriman.' });
+    if (addr.legacy) throw Object.assign(new Error(), { user: 'Alamat pengiriman masih berformat lama (bukan alamat game). Ubah di Akun → Alamat pengiriman.' });
     const ship = b.ship === 'ekspres' ? 'ekspres' : 'reguler', sm = stockMap(v);
     const cr = M.COURIER(b.courier || 'jnex'); if (!cr) throw Object.assign(new Error(), { user: 'Ekspedisi tidak dikenal.' });
     const bySeller = new Map();

@@ -48,9 +48,9 @@ try {
   await pg.fill('.onb [name=email]', 'sari.w@bizsim.test'); await pg.fill('.onb [name=name]', 'S'); await submit(); assert.match(await errTxt(), /minimal 2/); assert.equal(DB.posts.length, 0); ok('nama < 2 huruf ditolak');
   await pg.fill('.onb [name=name]', 'Sari Wulandari');
   // 3) SIMPAN
-  await pg.selectOption('.onb [name=religion]', 'katolik'); await pg.fill('.onb [name=guardian]', 'Ibu Rahma'); await pg.fill('.onb [name=birthPlace]', 'Malang'); await submit();
+  await pg.selectOption('.onb [name=religion]', 'katolik'); await pg.fill('.onb [name=guardian]', 'Ibu Rahma'); await pg.selectOption('.onb [name=birthPlace]', 'Arunika'); await submit();
   await pg.waitForSelector('#profile [data-contact]', { timeout: 30000 }); assert.equal(DB.posts.length, 1);
-  assert.deepEqual({ p: DB.profile.phone, e: DB.profile.email, r: DB.profile.religion, g: DB.profile.guardian, bp: DB.profile.birthPlace }, { p: '0000-3141-5926', e: 'sari.w@bizsim.test', r: 'katolik', g: 'Ibu Rahma', bp: 'Malang' }); ok('simpan: server menerima & menyimpan agama, email, nomor HP + biodata lama (wali, tempat lahir)');
+  assert.deepEqual({ p: DB.profile.phone, e: DB.profile.email, r: DB.profile.religion, g: DB.profile.guardian, bp: DB.profile.birthPlace }, { p: '0000-3141-5926', e: 'sari.w@bizsim.test', r: 'katolik', g: 'Ibu Rahma', bp: 'Arunika' }); ok('simpan: server menerima & menyimpan agama, email, nomor HP + biodata lama (wali, tempat lahir)');
   const c1 = await Q(E => ({ c: E.contactNow(), f: E.faithNow()?.id, p: E.P.religion })); assert.deepEqual(c1, { c: { phone: '0000-3141-5926', email: 'sari.w@bizsim.test' }, f: 'katolik', p: 'katolik' }); ok('Core langsung memakai identitas dari profil (kontak + agama), bukan nilai acak');
   await pg.waitForTimeout(2500); assert.ok(DB.game && DB.game.contact?.phone === '0000-3141-5926' && DB.game.faith?.id === 'katolik', 'save tersimpan: ' + JSON.stringify(DB.game?.contact)); ok('save ke server memuat kontak & agama yang sama');
   // 4) MUAT ULANG — data tidak hilang

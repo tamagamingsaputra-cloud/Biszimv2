@@ -14,6 +14,7 @@ const pg = await b.newPage({ viewport: { width: 390, height: 844 }, hasTouch: tr
 let n = 0; const ok = m => { n++; console.log('ok', m); };
 try {
   await pg.goto(`http://localhost:${port}/world3d.html?visitor=qa1&q=low`); await pg.waitForFunction(() => window.__bizsimQA && window.__bizsimQA.world, null, { timeout: 40000 }); await pg.waitForTimeout(800);
+  await pg.evaluate(async () => { const { E } = window.__bizsimQA, CAL = await import('/assets/js/engine/calendar.js'); E.S.life.activity = null; const Tn = Math.round(86400 / CAL.SEC_PER_TICK); E.S.clock.g += ((Math.round(43200 / CAL.SEC_PER_TICK) - E.tickOfDay()) % Tn + Tn) % Tn; E.S.clock.sec = 0; }); // siang hari: karakter tidur tidak bisa berjalan
   await pg.mouse.click(195, 300); await pg.waitForTimeout(600); // gestur nyata → membuka audio
   const R = await pg.evaluate(async () => {
     const { world: W, goRegion } = window.__bizsimQA, A = W.audio, C = await import('/assets/js/world3d/city.js'), sleep = ms => new Promise(r => setTimeout(r, ms)), out = {};

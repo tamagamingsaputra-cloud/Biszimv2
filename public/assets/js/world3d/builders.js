@@ -13,24 +13,87 @@ export const mesh = (g, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g,
 
 export function blobShadow(r = 0.5) { const m = mesh(geo('sh' + r, () => new THREE.CircleGeometry(r, 14)), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }), 0, 0.02, 0); m.rotation.x = -Math.PI / 2; m.userData.isShadow = true; return m; }
 
-/** Manusia low-poly: kepala, badan, lengan & kaki berpivot (untuk animasi jalan/lambai). */
-export function makeHuman({ shirt = 0x2f6fbf, pants = 0x3a3f58, skin = PAL.skin, hair = 0x2b1d14, female = false } = {}) {
+/** Karakter CHIBI (V7 §07/§25): kepala besar (≈40% tinggi), mata besar berkilau, badan & anggota gerak pendek.
+ *  Tinggi total ≈1,85 (sama dengan model lama) agar radius tabrak/pick/skala dunia tidak berubah. Hanya presentasi. */
+export const AGES = {
+  anak:       { head: 1.12, body: 0.80, label: 'Anak 6–12' },
+  remaja:     { head: 1.04, body: 0.94, label: 'Remaja 13–19' },
+  dewasamuda: { head: 1.00, body: 1.00, label: 'Dewasa muda 20–35' },
+  dewasa:     { head: 0.97, body: 1.04, label: 'Dewasa 36–50' },
+  lansia:     { head: 0.97, body: 0.96, stoop: 0.14, label: 'Lansia >50' },
+};
+export const HAIR_STYLES = ['pendek', 'lurus', 'panjang', 'keriting', 'ikal', 'hijab', 'botak'];
+export const EXPRESSIONS = ['netral', 'senang', 'sedih', 'marah', 'kaget'];
+export const SKULL_R = 0.4;
+const sph = (r, ws = 12, hs = 10) => geo(`s${r}_${ws}_${hs}`, () => new THREE.SphereGeometry(r, ws, hs));
+const part = (p, g, c, x, y, z, sx = 1, sy = 1, sz = 1) => { const m = mesh(g, mat(c), x, y, z); m.scale.set(sx, sy, sz); p.add(m); return m; };
+
+export function makeHuman({ shirt = 0x2f6fbf, pants = 0x3a3f58, skin = PAL.skin, hair = 0x2b1d14, female = false, age = 'dewasamuda', hairStyle, hijab = null, eye = 0x2b1d14, glasses = null, headphones = null, expr = 'netral' } = {}) {
+  const A = AGES[age] || AGES.dewasamuda, bh = A.body, R = SKULL_R;
+  const legLen = 0.52 * bh, ty = legLen + 0.30, armY = legLen + 0.5, headY = legLen + 0.96;
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
-  const torso = mesh(geo('torso', () => new THREE.CapsuleGeometry(0.26, 0.34, 3, 8)), mat(shirt), 0, 1.0, 0); body.add(torso);
-  const head = mesh(geo('head', () => new THREE.SphereGeometry(0.24, 12, 10)), mat(skin), 0, 1.58, 0); body.add(head);
-  const hairM = mesh(geo('hair', () => new THREE.SphereGeometry(0.255, 12, 8, 0, Math.PI * 2, 0, Math.PI * (female ? 0.62 : 0.5))), mat(hair), 0, 1.6, -0.01); body.add(hairM);
-  if (female) body.add(mesh(box(0.34, 0.3, 0.14), mat(hair), 0, 1.42, -0.17));
-  for (const s of [-1, 1]) body.add(mesh(geo('eye', () => new THREE.SphereGeometry(0.035, 6, 6)), mat(0x1a1a1a), s * 0.09, 1.6, 0.21));
-  body.add(mesh(box(0.05, 0.06, 0.05), mat(skin), 0, 1.55, 0.235)); // hidung
-  const mouth = mesh(box(0.1, 0.022, 0.03), mat(0x8a3b3b), 0, 1.48, 0.222); body.add(mouth);
-  for (const s of [-1, 1]) { const br = mesh(box(0.085, 0.02, 0.03), mat(hair), s * 0.09, 1.67, 0.205); br.rotation.z = s * -0.12; body.add(br); }
-  const limb = (x, y, len, w, c, geoKey) => { const p = new THREE.Group(); p.position.set(x, y, 0); p.add(mesh(box(w, len, w), mat(c), 0, -len / 2, 0)); body.add(p); return p; };
-  const armL = limb(-0.36, 1.2, 0.5, 0.14, shirt), armR = limb(0.36, 1.2, 0.5, 0.14, shirt);
-  const legL = limb(-0.14, 0.72, 0.72, 0.17, pants), legR = limb(0.14, 0.72, 0.72, 0.17, pants);
-  for (const l of [legL, legR]) l.add(mesh(box(0.2, 0.1, 0.28), mat(0x2a2320), 0, -0.72, 0.04));
-  g.add(blobShadow(0.42)); g.userData = { body, armL, armR, legL, legR, head, mouth, torso, phase: Math.random() * 6 };
+  body.add(mesh(geo('ctorso', () => new THREE.CapsuleGeometry(0.22, 0.2, 3, 8)), mat(shirt), 0, ty, 0));
+  const hd = new THREE.Group(); hd.position.set(0, headY, 0); hd.scale.setScalar(A.head); body.add(hd);
+  part(hd, sph(R, 16, 12), skin, 0, 0, 0);
+  for (const s of [-1, 1]) part(hd, sph(0.07, 8, 6), skin, s * (R - 0.005), -0.02, 0, 0.6, 1, 1);
+  // mata besar: sklera + iris + kilau
+  const eyes = [], brows = [];
+  for (const s of [-1, 1]) {
+    const e = new THREE.Group(); e.position.set(s * 0.14, -0.02, 0.0); hd.add(e);
+    part(e, sph(0.115, 10, 8), 0xffffff, 0, 0, 0.35, 1, 1.15, 0.35); part(e, sph(0.078, 10, 8), eye, 0, -0.005, 0.372, 1, 1.2, 0.4); part(e, sph(0.026, 6, 5), 0xffffff, 0.026, 0.036, 0.394);
+    eyes.push(e);
+    const br = mesh(box(0.12, 0.022, 0.03), mat(hair), s * 0.14, 0.165, 0.35); hd.add(br); brows.push(br);
+    part(hd, sph(0.05, 8, 6), 0xf09a96, s * 0.24, -0.1, 0.295, 1, 0.55, 0.2).rotation.y = s * 0.7; // pipi merona
+  }
+  part(hd, sph(0.028, 6, 5), skin, 0, -0.075, 0.395);
+  const mouth = new THREE.Group(); hd.add(mouth);
+  const flat = mesh(box(0.09, 0.02, 0.03), mat(0x8a3b3b), 0, -0.18, 0.357), smile = mesh(geo('arc', () => new THREE.TorusGeometry(0.05, 0.011, 5, 10, Math.PI)), mat(0x8a3b3b), 0, -0.155, 0.36), frown = mesh(geo('arc', () => new THREE.TorusGeometry(0.05, 0.011, 5, 10, Math.PI)), mat(0x8a3b3b), 0, -0.215, 0.36), open = mesh(sph(0.036, 8, 6), mat(0x6b1f1f), 0, -0.185, 0.35); open.scale.set(1, 1.25, 0.4); smile.rotation.z = Math.PI;
+  mouth.add(flat, smile, frown, open);
+  // rambut modular
+  const style = hijab != null ? 'hijab' : hairStyle || (female ? 'panjang' : 'pendek');
+  if (style === 'hijab') {
+    const hc = hijab || 0xf1f5f9;
+    part(hd, geo('hjb', () => new THREE.SphereGeometry(0.45, 14, 10, Math.PI / 2 + 1.1, Math.PI * 2 - 2.2, 0, Math.PI * 0.86)), hc, 0, 0.0, -0.02);
+    part(hd, geo('hjt', () => new THREE.SphereGeometry(0.44, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.27)), hc, 0, 0.03, 0);
+    part(hd, box(0.7, 0.34, 0.44), hc, 0, -0.52, -0.04);
+  } else if (style !== 'botak') {
+    const big = style === 'ikal' || style === 'keriting';
+    part(hd, geo('hcap' + (big ? 'b' : ''), () => new THREE.SphereGeometry(big ? 0.47 : 0.43, 14, 10, 0, Math.PI * 2, 0, Math.PI * (big ? 0.42 : 0.52))), hair, 0, big ? 0.04 : 0.015, -0.015);
+    if (style !== 'ikal') for (const x of [-0.2, 0, 0.2]) part(hd, sph(0.13, 8, 6), hair, x, 0.27, 0.3, 1.1, 0.8, 0.8); // poni
+    if (style === 'panjang') { part(hd, box(0.8, 0.55, 0.14), hair, 0, -0.15, -0.34); for (const s of [-1, 1]) part(hd, box(0.1, 0.45, 0.3), hair, s * 0.4, -0.1, -0.05); }
+    else if (style === 'lurus') { part(hd, box(0.78, 0.3, 0.12), hair, 0, -0.02, -0.35); for (const s of [-1, 1]) part(hd, box(0.08, 0.3, 0.26), hair, s * 0.4, 0.05, -0.03); }
+    else if (style === 'keriting') for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; part(hd, sph(0.12, 7, 5), hair, Math.cos(a) * 0.4, 0.17 + (i % 2) * 0.1, Math.sin(a) * 0.38 - 0.04); }
+  }
+  const limb = (x, y, len, w, c) => { const p = new THREE.Group(); p.position.set(x, y, 0); p.add(mesh(box(w, len, w), mat(c), 0, -len / 2, 0)); body.add(p); return p; };
+  const armLen = 0.4 * bh, armL = limb(-0.31, armY, armLen, 0.13, shirt), armR = limb(0.31, armY, armLen, 0.13, shirt);
+  for (const a of [armL, armR]) part(a, sph(0.07, 8, 6), skin, 0, -armLen, 0);
+  const legL = limb(-0.12, legLen, legLen, 0.18, pants), legR = limb(0.12, legLen, legLen, 0.18, pants);
+  for (const l of [legL, legR]) l.add(mesh(box(0.22, 0.1, 0.3), mat(0x2a2320), 0, -legLen + 0.02, 0.05));
+  g.add(blobShadow(0.42));
+  const U = g.userData = { body, armL, armR, legL, legR, head: hd, mouth, torso: body.children[0], eyes, brows, phase: Math.random() * 6, ty, headY, legLen, armY, age, style, expr: 'netral', skullR: R, headS: A.head };
+  U.setExpression = e => {
+    if (!EXPRESSIONS.includes(e)) e = 'netral'; U.expr = e;
+    flat.visible = e === 'netral'; smile.visible = e === 'senang'; frown.visible = e === 'sedih' || e === 'marah'; open.visible = e === 'kaget' || e === 'senang';
+    open.scale.set(e === 'senang' ? 1.4 : 1, e === 'senang' ? 0.8 : 1.25, 0.4); open.position.y = e === 'senang' ? -0.2 : -0.185;
+    brows.forEach((b, i) => { const s = i ? 1 : -1; b.rotation.z = e === 'marah' ? s * 0.45 : e === 'sedih' ? s * -0.4 : s * -0.12; b.position.y = e === 'kaget' ? 0.215 : e === 'senang' ? 0.18 : 0.165; });
+    eyes.forEach(x => x.scale.set(e === 'kaget' ? 1.15 : 1, e === 'senang' ? 0.55 : e === 'marah' ? 0.8 : e === 'sedih' ? 0.9 : 1, 1));
+  };
+  U.setExpression(expr);
+  if (A.stoop) { U.torso.rotation.x = A.stoop; hd.rotation.x = A.stoop * 1.4; hd.position.z = 0.07; } // membungkuk: hanya torso & kepala, kaki tetap menapak
+  if (glasses != null) addGlasses(g, glasses);
+  if (headphones != null) addHeadphones(g, headphones);
   return g;
 }
+
+/* aksesori modular (V7 §07): semua menempel di grup kepala/badan, memakai geometri bersama */
+export function addGlasses(g, c = 0x1f2937) { const h = g.userData.head, m = mat(c), tg = geo('gl', () => new THREE.TorusGeometry(0.1, 0.014, 5, 14)); for (const s of [-1, 1]) { const o = mesh(tg, m, s * 0.14, -0.02, 0.385); h.add(o); } h.add(mesh(box(0.08, 0.016, 0.016), m, 0, -0.005, 0.395)); return g; }
+export function addHeadphones(g, c = 0xe11d48) { const h = g.userData.head, m = mat(c); const band = mesh(geo('hpb', () => new THREE.TorusGeometry(0.44, 0.035, 5, 16, Math.PI)), m, 0, 0, 0); band.rotation.y = Math.PI / 2; h.add(band); for (const s of [-1, 1]) { const c2 = mesh(geo('hpc', () => new THREE.CylinderGeometry(0.13, 0.13, 0.08, 10)), m, s * 0.45, -0.02, 0); c2.rotation.z = Math.PI / 2; h.add(c2); } return g; }
+export function addCap(g, c = 0x1d4ed8) { const h = g.userData.head, m = mat(c); const d = mesh(geo('capd', () => new THREE.SphereGeometry(0.45, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2)), m, 0, 0.08, 0); d.scale.y = 0.85; h.add(d, mesh(box(0.4, 0.03, 0.22), m, 0, 0.07, 0.43)); return g; }
+export function addBackpack(g, c = 0x1e3a8a) { const u = g.userData; u.body.add(mesh(box(0.38, 0.44, 0.16), mat(c), 0, u.ty + 0.02, -0.3)); return g; }
+export function addTote(g, c = 0xf59e0b) { const u = g.userData; u.armR.add(mesh(box(0.2, 0.22, 0.08), mat(c), 0.1, -u.legLen * 0.8, 0.02)); return g; }
+export function addWatch(g, c = 0x111827) { const u = g.userData; u.armL.add(mesh(box(0.15, 0.05, 0.15), mat(c), 0, -u.legLen * 0.62, 0)); return g; }
+export function addPhone(g, c = 0x0f172a) { const u = g.userData; u.armR.add(mesh(box(0.05, 0.14, 0.09), mat(c), 0.02, -u.legLen * 0.84, 0.06)); return g; }
+export function addSkateboard(g, c = 0xf97316) { const u = g.userData, a = new THREE.Group(); a.add(mesh(box(0.5, 0.035, 0.13), mat(c), 0, 0, 0)); for (const x of [-0.17, 0.17]) a.add(mesh(box(0.06, 0.05, 0.16), mat(0x374151), x, -0.04, 0)); a.rotation.z = Math.PI / 2; a.position.set(0.1, -u.legLen * 0.7, 0.04); u.armL.add(a); return g; }
 
 /** Animasi: speed 0..1 (jalan), wave 0..1 (lambai tangan kanan). Dipanggil tiap frame; murah (hanya rotasi). */
 export function animateHuman(g, t, speed, wave = 0) {

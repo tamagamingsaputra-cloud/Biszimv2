@@ -1,6 +1,6 @@
 // Peluang yang dibuka oleh pendidikan (SIMULATED). Hanya menunjukkan syarat — bukan tawaran atau jaminan diterima.
 export const OPPORTUNITIES = [
-  { id: 'mg-web', kind: 'Magang', title: 'Magang Junior Web (simulasi)', org: 'Studio Digital Pacitan', need: { stage: 'SMK', program: 'Rekayasa Perangkat Lunak', minGrade: 70, age: 16 }, note: 'Dibuka untuk siswa/lulusan SMK RPL. Seleksi tetap melalui evaluasi di Career & Jobs.' },
+  { id: 'mg-web', kind: 'Magang', title: 'Magang Junior Web (simulasi)', org: 'Studio Digital Tanjung Asri', need: { stage: 'SMK', program: 'Rekayasa Perangkat Lunak', minGrade: 70, age: 16 }, note: 'Dibuka untuk siswa/lulusan SMK RPL. Seleksi tetap melalui evaluasi di Career & Jobs.' },
   { id: 'mg-akun', kind: 'Magang', title: 'Magang Administrasi Keuangan (simulasi)', org: 'KSP Sejahtera Bersama', need: { stage: 'SMK', program: 'Akuntansi', minGrade: 70, age: 16 }, note: 'Untuk jurusan Akuntansi. Fokus pencatatan kas dan rekonsiliasi.' },
   { id: 'mg-oto', kind: 'Magang', title: 'Magang Bengkel Resmi (simulasi)', org: 'Bengkel Maju Motor', need: { stage: 'SMK', program: 'Teknik Otomotif', minGrade: 68, age: 16 }, note: 'Untuk jurusan Teknik Otomotif. Wajib APD dan pendamping.' },
   { id: 'sf-office', kind: 'Sertifikasi', title: 'Sertifikasi Aplikasi Perkantoran (simulasi)', org: 'Lembaga Uji BizSim', need: { stage: 'SMP', minGrade: 0, age: 13 }, note: 'Ujian keterampilan dasar dokumen & spreadsheet.' },

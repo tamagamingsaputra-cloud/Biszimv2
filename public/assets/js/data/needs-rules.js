@@ -59,5 +59,10 @@ export const HOME_ACTIONS = Object.freeze([
   { id: 'mandi-air', label: 'Mandi tanpa sabun', min: 15, fx: { hygiene: 30, mood: 1 }, group: 'bersih' },
   { id: 'istirahat', label: 'Istirahat 30 menit', min: 30, fx: { energy: 6, stress: -6, mood: 1 }, group: 'istirahat' },
   { id: 'tidur-siang', label: 'Tidur siang 2 jam', min: 120, fx: { mood: 2 }, rateState: 'sleep', group: 'istirahat' },
-  { id: 'hiburan-rumah', label: 'Main / nonton di rumah 1 jam', min: 60, fx: { mood: 8, stress: -7, energy: -2 }, group: 'istirahat' },
+  { id: 'hiburan-rumah', label: 'Main / nonton di rumah 1 jam', min: 60, fx: { mood: 8, stress: -7, energy: -2 }, group: 'istirahat', bonus: 'luang' },
+  { id: 'baca', label: 'Baca buku 45 menit', min: 45, fx: { mood: 3, stress: -5, energy: -1 }, group: 'luang' },
+  { id: 'olahraga-rumah', label: 'Olahraga ringan di rumah', min: 30, fx: { energy: -8, health: 2, mood: 3, hygiene: -6, thirst: -8, stress: -3 }, group: 'luang' },
+  { id: 'bersih-rumah', label: 'Bersih-bersih rumah', min: 40, fx: { energy: -6, mood: 2, stress: -2, hygiene: -4 }, group: 'luang' },
+  { id: 'ngobrol-keluarga', label: 'Ngobrol dengan keluarga', min: 30, fx: { mood: 4, stress: -3 }, group: 'luang' },
+  { id: 'tanaman', label: 'Merawat tanaman', min: 20, fx: { mood: 3, stress: -3, energy: -2 }, group: 'luang' },
 ]);

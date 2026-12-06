@@ -15,11 +15,11 @@ t('record() menyimpan sumber, lokasi, data; ikut emit("event")', () => {
 });
 t('log() lama (tanpa meta) tetap kompatibel', () => { const r = E.log('sistem', 'x', 5); assert.equal(r.amount, 5); assert.equal(r.src, undefined); });
 t('feature flag: default dari registri, fitur tak terdaftar = mati, override tersimpan di save', () => {
-  assert.equal(E.featureOn('world.position'), true); assert.equal(E.featureOn('regions.three'), false); assert.equal(E.featureOn('tidak-ada'), false);
-  assert.equal(E.setFeature('tidak-ada', true), false); assert.equal(E.setFeature('regions.three', true), true); assert.equal(E.featureOn('regions.three'), true); assert.equal(S.settings.flags['regions.three'], true);
-  E.setFeature('regions.three', false); assert.equal(E.featureOn('regions.three'), false);
+  assert.equal(E.featureOn('world.position'), true); assert.equal(E.featureOn('regions.three'), true); assert.equal(E.featureOn('tidak-ada'), false);
+  assert.equal(E.setFeature('tidak-ada', true), false); assert.equal(E.setFeature('interior.enter', true), true); assert.equal(E.featureOn('interior.enter'), true); assert.equal(S.settings.flags['interior.enter'], true);
+  E.setFeature('interior.enter', false); assert.equal(E.featureOn('interior.enter'), false);
 });
-t('registri flag jujur: fitur yang belum dibangun default mati', () => { for (const id of ['regions.three', 'interior.enter', 'npc.routine', 'dialog.intent', 'traffic.routes', 'police.office', 'admin.documents', 'phone.ecosystem', 'animation.registry']) assert.equal(FL.FEATURES[id].on, false, id); assert.ok(E.features().length >= 12); });
+t('registri flag jujur: fitur yang belum dibangun default mati', () => { for (const id of ['interior.enter', 'npc.routine', 'traffic.routes', 'police.office', 'phone.ecosystem', 'animation.registry']) assert.equal(FL.FEATURES[id].on, false, id); assert.equal(FL.FEATURES['dialog.intent'].on, true); assert.equal(FL.FEATURES['utilities.system'].on, true); assert.equal(FL.FEATURES['admin.documents'].on, true); assert.ok(E.features().length >= 15); for (const id of ['regions.three', 'farm.system', 'vehicle.system', 'housing.system']) assert.equal(FL.FEATURES[id].on, true, id); });
 t('posisi dunia: tersimpan, dibulatkan 2 desimal, tidak menyimpan ulang bila sama', () => {
   assert.deepEqual(E.worldState(), { region: 'pedesaan', pos: null }); assert.equal(E.setWorldPos(3.14159, -7.777, 'pedesaan'), true); assert.deepEqual(E.worldState().pos, { x: 3.14, z: -7.78 });
   assert.equal(E.setWorldPos(3.14, -7.78), false); assert.equal(E.setWorldPos(4, -7.78), true);

@@ -1,6 +1,6 @@
 {
   "name": "bizsim-v7-1",
-  "version": "7.6.17",
+  "version": "7.6.35",
   "private": true,
   "description": "BizSim life, education, finance and business simulation",
   "engines": {
@@ -21,13 +21,17 @@
     "test:career-market": "node tests/career-market.test.mjs",
     "test:vercel-db": "node tests/vercel-database.test.mjs",
     "test:server": "node tests/server-db.test.mjs",
-    "test": "npm run test:calendar && npm run test:needs && npm run test:storage && npm run test:regions && npm run test:session-rules && npm run test:account && npm run test:address && npm run test:contact && npm run test:npcknow && npm run test:objects && npm run test:worldcycle && npm run test:publicplaces && npm run test:npcprofile && npm run test:profile-contact && npm run test:identity-rules && npm run test:biodata && npm run test:foundation && npm run test:career-market && npm run test:deployment-config && npm run test:vercel-db && npm run test:server && npm run test:finance && npm run test:commerce && npm run test:market && npm run test:market2 && npm run test:relation && npm run test:world3d && npm run test:world3d-path && npm run test:world3d-input && npm run test:world3d-persist && npm run test:world3d-audio && npm run test:world3d-services && npm run test:world3d-regions",
+    "test": "npm run test:calendar && npm run test:needs && npm run test:storage && npm run test:regions && npm run test:session-rules && npm run test:edu-geo && npm run test:gameaddr && npm run test:account && npm run test:address && npm run test:contact && npm run test:npcknow && npm run test:objects && npm run test:worldcycle && npm run test:publicplaces && npm run test:npcprofile && npm run test:profile-contact && npm run test:identity-rules && npm run test:biodata && npm run test:foundation && npm run test:career-market && npm run test:deployment-config && npm run test:vercel-db && npm run test:server && npm run test:finance && npm run test:commerce && npm run test:market && npm run test:market2 && npm run test:relation && npm run test:dialog && npm run test:edu && npm run test:market-addr && npm run test:npclife && npm run test:logistics && npm run test:farm && npm run test:farm-core && npm run test:bizrules && npm run test:vehicle && npm run test:housing && npm run test:world3d && npm run test:world3d-path && npm run test:world3d-input && npm run test:world3d-chibi && npm run test:world3d-models && npm run test:docs && npm run test:documents-2d && npm run test:utilities && npm run test:utilities-2d && npm run test:world3d-persist && npm run test:world3d-audio && npm run test:world3d-services && npm run test:world3d-regions",
     "test:market": "node tests/market.test.mjs",
     "test:market2": "node tests/market2.test.mjs",
     "test:relation": "node tests/relation.test.mjs",
     "test:world3d": "node tests/world3d.test.mjs",
     "test:world3d-path": "node tests/world3d-path.test.mjs",
     "test:world3d-input": "node tests/world3d-input.test.mjs",
+    "test:world3d-chibi": "node --no-warnings tests/world3d-chibi.test.mjs",
+    "test:world3d-models": "node --no-warnings tests/world3d-models.test.mjs",
+    "test:docs": "node --no-warnings tests/docs.test.mjs",
+    "test:documents-2d": "node --no-warnings tests/documents-2d.test.mjs",
     "test:world3d-audio": "node --no-warnings tests/world3d-audio.test.mjs",
     "test:world3d-services": "node --no-warnings tests/world3d-services.test.mjs",
     "test:storage": "node --no-warnings tests/storage.test.mjs",
@@ -46,6 +50,20 @@
     "test:regions": "node --no-warnings tests/regions.test.mjs",
     "test:world3d-regions": "node --no-warnings tests/world3d-regions.test.mjs",
     "test:session-rules": "node tests/session-rules.test.mjs",
-    "test:account": "node --no-warnings tests/account.test.mjs"
+    "test:account": "node --no-warnings tests/account.test.mjs",
+    "test:edu-geo": "node --no-warnings tests/edu-geo.test.mjs",
+    "test:gameaddr": "node --no-warnings tests/gameaddr.test.mjs",
+    "test:edu": "node --no-warnings tests/edu.test.mjs",
+    "test:market-addr": "node --no-warnings tests/market-addr-e2e.test.mjs",
+    "test:npclife": "node --no-warnings tests/npclife.test.mjs",
+    "test:logistics": "node --no-warnings tests/logistics.test.mjs",
+    "test:farm": "node --no-warnings tests/farm.test.mjs",
+    "test:farm-core": "node --no-warnings tests/farm-core.test.mjs",
+    "test:housing": "node --no-warnings tests/housing.test.mjs",
+    "test:vehicle": "node --no-warnings tests/vehicle.test.mjs",
+    "test:bizrules": "node --no-warnings tests/bizrules.test.mjs",
+    "test:dialog": "node --no-warnings tests/dialog.test.mjs",
+    "test:utilities": "node --no-warnings tests/utilities.test.mjs",
+    "test:utilities-2d": "node --no-warnings tests/utilities-2d.test.mjs"
   }
 }

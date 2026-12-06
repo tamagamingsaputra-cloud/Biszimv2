@@ -84,4 +84,24 @@ t('penyesuaian tunai server: idempoten per seq & transfer internal tidak dihitun
     const dDry = find(false), q = run(dDry); assert.ok(q.returned); assert.equal(q.logs, 0, 'hari kering tanpa catatan hujan');
   });
 }
+// ——— POIN 4: kehadiran sekolah NYATA (dikirim ke server lewat attendHints) ———
+{
+  const goTo2 = (d, h) => { while (E.dayNow() < d) E.advanceSeconds(Math.min(21600, (d - E.dayNow()) * 86400 - E.secOfDay() || 21600)); while (E.secOfDay() < h * 3600) E.advanceSeconds(Math.min(1800, h * 3600 - E.secOfDay())); };
+  E.setEdu({ ok: true, profile: { seed: 'nd-1', name: 'Uji', family: 'menengah', birthDate: '2019-09-01' }, charId: 'c1', edu: { status: 'enrolled', stage: 'SD', termStartDay: E.dayNow() + 1, highest: 'Tidak ada' }, rules: { studyDays: 20 } });
+  const schoolDays = []; for (let d = E.dayNow() + 1; d < E.dayNow() + 60 && schoolDays.length < 3; d++) if (E.scheduleOf(d).school) schoolDays.push(d);
+  const [d1, d2, d3] = schoolDays, sch = d => E.scheduleOf(d).school, hours = d => (sch(d)[1] - sch(d)[0]) * 2;
+  t('kehadiran: hari sekolah normal → semua tick jam sekolah tercatat "di sekolah"', () => {
+    goTo2(d1, 6); S.life.needs.health = 90; S.life.activity = null; goTo2(d1 + 1, 1);
+    const r = S.life.attend[d1]; assert.ok(r, 'ada catatan'); assert.equal(r.total, hours(d1)); assert.equal(r.ticks, r.total); assert.equal(r.sick, false);
+    const h = NE.attendHints(d1 + 1); assert.ok(h[d1] && !h[d1 + 1], 'hanya hari lampau yang dikirim');
+  });
+  t('kehadiran: aktivitas panjang (mis. perjalanan) yang menutup jam sekolah → ticks sedikit (alpa)', () => {
+    goTo2(d2, sch(d2)[0] - 1); S.life.activity = null; NE.start({ kind: 'travel', label: 'Uji perjalanan', min: 8 * 60, rateState: 'act', source: 'uji' }); goTo2(d2 + 1, 1);
+    const r = S.life.attend[d2]; assert.equal(r.total, hours(d2)); assert.ok(r.ticks / r.total < 0.5, `ticks ${r.ticks}/${r.total}`);
+  });
+  t('kehadiran: kesehatan kritis di jam sekolah → sick; catatan dipangkas ≤45 hari', () => {
+    S.life.activity = null; goTo2(d3, sch(d3)[0] - 1); S.life.needs.health = 5; goTo2(d3, sch(d3)[0] + 1); assert.equal(S.life.attend[d3].sick, true);
+    for (let k = 0; k < 60; k++) S.life.attend[-1000 + k] = { total: 1, ticks: 1, sick: false }; goTo2(d3 + 1, 1); assert.ok(Object.keys(S.life.attend).length <= 46, 'dipangkas ' + Object.keys(S.life.attend).length);
+  });
+}
 console.log(`\n${n} uji kebutuhan lulus`); process.exit(0);

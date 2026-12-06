@@ -6,7 +6,10 @@ const express = require('express');
 const C = require('./catalog.cjs');
 const CAL = require('./calendar.cjs');
 const IDENT = require('./identity-rules.cjs');
-const SESS = require('./session-rules.cjs'); // akun/sesi/simpanan (Poin 3)
+const GC = require('./gamecities.cjs');
+const SESS = require('./session-rules.cjs');
+const GEO = require('./edu-geo.cjs');
+const ATT = require('./edu-attend.cjs'); // akun/sesi/simpanan (Poin 3)
 
 // Vercel Functions memiliki filesystem sementara. Di Vercel, wajib memakai database
 // Turso/libSQL terkelola; jangan pernah diam-diam jatuh kembali ke /tmp.
@@ -92,7 +95,7 @@ function getPlayer(v) {
   if (!v) return null;
   const r = db.prepare('SELECT * FROM players WHERE visitor=?').get(v);
   if (!r) return null;
-  return { visitor: v, charId: r.char_id, profile: parseJson(r.profile), edu: parseJson(r.edu), game: parseJson(r.game) };
+  return { visitor: v, charId: r.char_id, profile: GC.canonProfile(parseJson(r.profile)), edu: parseJson(r.edu), game: parseJson(r.game) };
 }
 // Binding POSITIONAL (bukan @nama): driver libsql/Turso tidak andal untuk binding bernama, sehingga INSERT
 // dapat tersimpan dengan nilai NULL tanpa error dan pembacaan ulang gagal.
@@ -112,19 +115,20 @@ const ageAt = (profile, gameDay) => { const b = new Date(profile.birthDate + 'T0
 // ————— biaya: dihitung dari konfigurasi institusi, tidak pernah dari UI —————
 function feeQuote(p, i, kind) {
   const f = i.fees, edu = p.edu, lines = [];
-  const far = i.city !== p.profile.city;
+  const geo = GEO.geoClass(p.profile.city, i.city), tf = GEO.transportFactor(geo);
   const prevAvg = edu.reports.length ? edu.reports[edu.reports.length - 1].average : null;
   const merit = prevAvg != null && prevAvg >= 85 ? 0.5 * i.aid : 0;
   const poor = p.profile.family === 'prasejahtera';
   if (kind === 'enroll') { if (f.registration) lines.push(['registration', C.feeLabels.registration, f.registration]); if (f.entry) lines.push(['entry', C.feeLabels.entry, f.entry]); }
   if (f.tuition) lines.push(['tuition', C.feeLabels.tuition, f.tuition]);
   lines.push(['books', C.feeLabels.books, f.books]);
-  lines.push(['transport', C.feeLabels.transport + (far ? ' (beda kota ×2)' : ''), f.transport * (far ? 2 : 1)]);
+  lines.push(['transport', C.feeLabels.transport + (geo === 'other-region' ? ' (beda wilayah ×2)' : geo === 'same-region' ? ' (beda kota ×1,5)' : ''), Math.round(f.transport * tf)]);
+  if (geo === 'other-region' && i.stage === 'PT') lines.push(['board', 'Kos/asrama (kuliah di luar wilayah domisili)', GEO.BOARD_PER_TERM]);
   if (f.exam) lines.push(['exam', C.feeLabels.exam, f.exam]);
   if (f.practicum) lines.push(['practicum', C.feeLabels.practicum, f.practicum]);
   const discounts = [];
   if (merit && f.tuition) discounts.push(['merit', `Beasiswa prestasi simulasi (rata-rata ≥ 85: −${Math.round(merit * 100)}% SPP)`, -Math.round(f.tuition * merit)]);
-  if (poor) discounts.push(['aid', 'Bantuan keluarga prasejahtera (−50% buku & transport)', -Math.round((f.books + f.transport * (far ? 2 : 1)) * 0.5)]);
+  if (poor) discounts.push(['aid', 'Bantuan keluarga prasejahtera (−50% buku & transport)', -Math.round((f.books + f.transport * tf) * 0.5)]);
   const gross = lines.reduce((s, l) => s + l[2], 0), disc = discounts.reduce((s, l) => s + l[2], 0);
   return { lines: lines.map(([k, label, amount]) => ({ k, label, amount })), discounts: discounts.map(([k, label, amount]) => ({ k, label, amount })), total: gross + disc };
 }
@@ -139,6 +143,7 @@ function eligibility(p, i, gameDay) {
     const need = MIN_FINAL[i.id]; const last = e.finalByStage[have];
     if (need && have && (last ?? 0) < need) reasons.push(`Nilai akhir ${have} minimal ${need} (kamu: ${last ?? '—'})`);
   }
+  const gr = GEO.geoReason(i.stage, p.profile.city, i.city); if (gr) reasons.push(gr);
   if (e.status === 'enrolled') reasons.push('Masih terdaftar di institusi lain');
   return { ok: !reasons.length, reasons, age };
 }
@@ -171,14 +176,14 @@ function learnedModules(e, subjId) {
 }
 
 // ————— proses harian (idempoten, deterministik dari seed) —————
-function processDay(p, d) {
+function processDay(p, d, hints = {}) {
   const e = p.edu; if (e.status !== 'enrolled') return;
   if (d < e.termStartDay) return;
   e.termDay = d - e.termStartDay + 1;
   const td = e.termDay, i = inst(e.institutionId), subs = subjectsNow(e);
   if (td <= R.studyDays) {
-    const sick = C.hash(e.seed, 'sick', termKey(e), td) < 0.05;
-    const status = sick ? 'sakit' : 'hadir';
+    // Hari yang teramati klien → status dari kejadian nyata (sakit / di sekolah / alpa karena aktivitas lain); selain itu undian seed lama (5% sakit).
+    const status = ATT.statusFor(hints[d]) || (C.hash(e.seed, 'sick', termKey(e), td) < 0.05 ? 'sakit' : 'hadir');
     e.attendanceLog.push({ termDay: td, day: d, status });
     if (status === 'hadir') {
       const apt = p.profile.aptitude || 50;
@@ -226,7 +231,7 @@ function finalizeTerm(p, d) {
   else if (!academicOk) { decision = 'mengulang'; next = { grade: e.grade, term: e.stage === 'PT' ? 1 : 1, repeat: true }; }
   else if (e.grade >= g1) { decision = 'lulus'; }
   else { decision = 'naik'; next = { grade: e.grade + 1, term: 1 }; }
-  const report = { id: rid('r'), termKey: termKey(e), stage: e.stage, grade: e.grade, term: e.term, label: labelTerm(e), institution: inst(e.institutionId).name, program: e.program, rows, attendance: round(att), tasksDone: round(tasksDone), average, checks, decision, day: d, decisionTerm, absences: { sakit: e.attendanceLog.filter(a => a.status === 'sakit').length, izin: 0, alpa: 0 } };
+  const report = { id: rid('r'), termKey: termKey(e), stage: e.stage, grade: e.grade, term: e.term, label: labelTerm(e), institution: inst(e.institutionId).name, program: e.program, rows, attendance: round(att), tasksDone: round(tasksDone), average, checks, decision, day: d, decisionTerm, absences: { sakit: e.attendanceLog.filter(a => a.status === 'sakit').length, izin: 0, alpa: e.attendanceLog.filter(a => a.status === 'alpa').length } };
   e.reports.push(report); e.pendingNext = next || null; e.lastDecision = decision;
   if (decision === 'lulus') graduate(p, d, report);
 }
@@ -250,10 +255,11 @@ function advanceTerm(p, startDay) {
   e.grade = n.grade; e.term = e.stage === 'PT' ? 1 : n.term;
   newTerm(p, startDay);
 }
-function advanceTo(p, gameDay) {
+function advanceTo(p, gameDay, rawHints) {
   const e = p.edu; if (e.lastDay == null) e.lastDay = gameDay - 1;
   const from = e.lastDay + 1, to = Math.min(gameDay, from + 4000);
-  for (let d = from; d <= to; d++) processDay(p, d);
+  const hints = ATT.cleanHints(rawHints, { minDay: from, maxDay: to });
+  for (let d = from; d <= to; d++) processDay(p, d, hints);
   e.lastDay = Math.max(e.lastDay, to);
 }
 
@@ -364,13 +370,14 @@ app.put('/api/game', (req, res) => {
 app.post('/api/profile', (req, res) => {
   const b = req.body || {}, v = vid(req);
   const ck = SESS.checkCreate(getPlayer(v), b); if (!ck.ok) return res.status(ck.status).json({ ok: false, code: ck.code, error: ck.error });
-  const name = String(b.name || '').trim().slice(0, 40), city = String(b.city || ''), family = String(b.family || 'menengah');
+  const name = String(b.name || '').trim().slice(0, 40), family = String(b.family || 'menengah');
   const birth = String(b.birthDate || ''); const gameDay = Number(b.gameDay) || 0;
   if (name.length < 2) return fail(res, 'Nama karakter minimal 2 huruf.');
+  const pl = GC.checkPlaces(b); if (pl.error) return fail(res, pl.error); const city = pl.city;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(birth)) return fail(res, 'Tanggal lahir tidak valid.');
   if (!FAMILY[family]) return fail(res, 'Latar keluarga tidak dikenal.');
   const idn = IDENT.checkIdentity(b); if (idn.error) return fail(res, idn.error); // nomor/email fiktif & agama (opsional)
-  const profile = { name, nickname: String(b.nickname || name.split(' ')[0]).slice(0, 20), gender: b.gender === 'P' ? 'P' : 'L', birthDate: birth, birthPlace: String(b.birthPlace || city).slice(0, 40), city, province: String(b.province || ''), guardian: String(b.guardian || '').slice(0, 40), aspiration: String(b.aspiration || '').slice(0, 40), family, aptitude: 40 + Math.round(C.hash(b.seed || 20260105, 'apt', name) * 30), seed: Number(b.seed) || 20260105, createdAt: now() };
+  const profile = { name, nickname: String(b.nickname || name.split(' ')[0]).slice(0, 20), gender: b.gender === 'P' ? 'P' : 'L', birthDate: birth, birthPlace: pl.birthPlace, city, province: pl.province, guardian: String(b.guardian || '').slice(0, 40), aspiration: String(b.aspiration || '').slice(0, 40), family, aptitude: 40 + Math.round(C.hash(b.seed || 20260105, 'apt', name) * 30), seed: Number(b.seed) || 20260105, createdAt: now() };
   Object.assign(profile, idn.value);
   const age = ageAt(profile, gameDay);
   if (age < 6 || age > 7) return fail(res, `Skenario standar dimulai dari SD kelas 1 untuk usia 6–7 tahun (usia dari tanggal lahir: ${age}).`);
@@ -395,8 +402,11 @@ app.patch('/api/profile', (req, res) => {
   const p = need(req, res); if (!p) return; const b = req.body || {}, pr = { ...p.profile }, changed = [];
   const str = (k, max, min = 0) => { if (b[k] === undefined) return true; const v = String(b[k]).trim().slice(0, max); if (v.length < min) return false; if (v !== pr[k]) { pr[k] = v; changed.push(k); } return true; };
   if (!str('name', 40, 2)) return fail(res, 'Nama karakter minimal 2 huruf.');
-  str('nickname', 20); str('birthPlace', 40); str('guardian', 40); str('aspiration', 40); str('province', 40);
-  if (b.city !== undefined) { const c = String(b.city).trim().slice(0, 40); if (!c) return fail(res, 'Kota domisili wajib diisi.'); if (c !== pr.city) { pr.city = c; changed.push('city'); } }
+  str('nickname', 20); str('guardian', 40); str('aspiration', 40);
+  if (b.city !== undefined || b.birthPlace !== undefined) {
+    const pl = GC.checkPlaces({ city: b.city !== undefined ? b.city : pr.city, birthPlace: b.birthPlace !== undefined ? b.birthPlace : pr.birthPlace }); if (pl.error) return fail(res, pl.error);
+    for (const k of ['city', 'province', 'birthPlace']) if (pl[k] !== pr[k]) { pr[k] = pl[k]; changed.push(k); }
+  }
   if (b.gender !== undefined) { const g = b.gender === 'P' ? 'P' : 'L'; if (g !== pr.gender) { pr.gender = g; changed.push('gender'); } }
   if (b.birthDate !== undefined && b.birthDate !== pr.birthDate) {
     const bd = String(b.birthDate); if (!/^\d{4}-\d{2}-\d{2}$/.test(bd) || isNaN(new Date(bd + 'T00:00:00Z'))) return fail(res, 'Tanggal lahir tidak valid.');
@@ -408,7 +418,7 @@ app.patch('/api/profile', (req, res) => {
   if (!pr.nickname) pr.nickname = pr.name.split(' ')[0];
   pr.updatedAt = now(); p.profile = pr; savePlayer(p); res.json({ ...view(p), changed });
 });
-app.post('/api/edu/advance', (req, res) => { const p = need(req, res); if (!p) return; advanceTo(p, Number(req.body.gameDay) || 0); savePlayer(p); res.json(view(p)); });
+app.post('/api/edu/advance', (req, res) => { const p = need(req, res); if (!p) return; advanceTo(p, Number(req.body.gameDay) || 0, req.body.attend); savePlayer(p); res.json(view(p)); });
 app.get('/api/edu/quote/:id', (req, res) => {
   const p = need(req, res); if (!p) return; const i = inst(req.params.id); if (!i) return fail(res, 'Institusi tidak ditemukan.', 404);
   const gameDay = Number(req.query.gameDay) || 0;
@@ -421,7 +431,8 @@ app.get('/api/edu/catalog', (req, res) => {
   const p = need(req, res); if (!p) return; const gameDay = Number(req.query.gameDay) || 0; advanceTo(p, gameDay);
   const fam = FAMILY[p.profile.family];
   const list = C.institutions.map(i => { const enroll = feeQuote(p, i, 'enroll'), term = feeQuote(p, i, 'term'); const terms = i.stage === 'PT' ? i.semesters : (STAGES[i.stage].grades[1] - STAGES[i.stage].grades[0] + 1) * 2;
-    return { ...i, enrollTotal: enroll.total, termTotal: term.total, terms, totalStage: enroll.total + term.total * (terms - 1), coveredByGuardian: term.total <= fam.perTerm, eligibility: eligibility(p, i, gameDay), minFinal: MIN_FINAL[i.id] || null }; });
+    return { ...i, enrollTotal: enroll.total, termTotal: term.total, terms, totalStage: enroll.total + term.total * (terms - 1), coveredByGuardian: term.total <= fam.perTerm, eligibility: eligibility(p, i, gameDay), minFinal: MIN_FINAL[i.id] || null, geo: GEO.geoClass(p.profile.city, i.city), commuteMin: GEO.commuteMinutes(p.profile.city, i.city) }; });
+  const RANK = { 'same-city': 0, 'same-region': 1, 'other-region': 2 }; list.sort((x, y) => RANK[x.geo] - RANK[y.geo]); // sekolah di domisili tampil lebih dulu (sort stabil)
   res.json({ ok: true, institutions: list, guardianPerTerm: fam.perTerm, wallet: p.edu.wallet, rules: R });
 });
 const personalBalance = p => Math.max(0, Math.floor(p.game?.player?.balance ?? 0));

@@ -5,11 +5,11 @@
 // Satuan: rupiah, waktu simulasi (hari). Semua angka adalah PARAMETER SIMULASI, bukan janji hasil.
 
 export const LOCATIONS = {
-  pacitan: { id: 'pacitan', name: 'Pacitan kota',          traffic: 0.8, rentMonthly: 1_200_000 },
-  malang:  { id: 'malang',  name: 'Malang – dekat kampus', traffic: 1.1, rentMonthly: 2_800_000 },
-  sleman:  { id: 'sleman',  name: 'Sleman – jalan utama',  traffic: 1.2, rentMonthly: 3_500_000 },
-  bekasi:  { id: 'bekasi',  name: 'Bekasi – kawasan industri', traffic: 1.3, rentMonthly: 5_000_000 },
-  jaksel:  { id: 'jaksel',  name: 'Jakarta Selatan',       traffic: 1.6, rentMonthly: 12_000_000 },
+  pacitan: { id: 'pacitan', name: 'Tanjung Asri kota',          traffic: 0.8, rentMonthly: 1_200_000 },
+  malang:  { id: 'malang',  name: 'Arunika – dekat kampus', traffic: 1.1, rentMonthly: 2_800_000 },
+  sleman:  { id: 'sleman',  name: 'Sidomulyo – jalan utama',  traffic: 1.2, rentMonthly: 3_500_000 },
+  bekasi:  { id: 'bekasi',  name: 'Kota Baja – kawasan industri', traffic: 1.3, rentMonthly: 5_000_000 },
+  jaksel:  { id: 'jaksel',  name: 'Adiwangsa',       traffic: 1.6, rentMonthly: 12_000_000 },
   online:  { id: 'online',  name: 'Online / dari rumah',   traffic: 1.0, rentMonthly: 0 },
 };
 

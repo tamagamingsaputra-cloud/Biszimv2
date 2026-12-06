@@ -3,7 +3,8 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { T, W, D, BUILDINGS, BY_ID, trees, paths, nodes, findPath, walkable, inWorld, clearAt, isRoad, isOpen, blockOrigin, hash, REGION, HOME_REGION, setRegion as citySetRegion } from './city.js';
 import { mat, C, winMat, lampMat, buildModel, mergeStatic, tree, makeHuman, animateHuman } from './models.js';
-import { makeVehicle, VEHICLE_KINDS, VEHICLE_R, VEHICLE_HL, VEHICLE_SPEED } from './vehicles.js';
+import { makeVehicle, makeOwned, VEHICLE_KINDS, VEHICLE_R, VEHICLE_HL, VEHICLE_SPEED } from './vehicles.js';
+import { makeAnimal, animateAnimal } from './animals.js';
 import { makePerson, ROLE_LIST } from './people.js';
 import { REGIONS } from './regions.js';
 import { createAudio } from './audio.js';
@@ -14,7 +15,7 @@ const SKY = { night: new THREE.Color(0x1d2744), dawn: new THREE.Color(0xf6c79a),
 const PITCH = 0.62, DIST = 60;
 export function webglOk() { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } }
 
-export function createWorld(canvas, { quality = 'medium', onBuilding, onNpc, onFrame, onNoRoute, startPos = null, speedFn = () => 1, hourFn = () => 12, region = null, homeRegion = null } = {}) {
+export function createWorld(canvas, { quality = 'medium', onBuilding, onNpc, onFrame, onNoRoute, startPos = null, speedFn = () => 1, hourFn = () => 12, region = null, homeRegion = null, moveGate = () => null, onBlocked = null, look = null } = {}) {
   if (region) citySetRegion(region, homeRegion || region);
   const audio = createAudio(), opts = { sens: 1, pinch: 1, drawDist: 0, shadows: true, power: false }; let lastDraw = 0, stepAcc = 0;
   let preset = PRESETS[quality] ? quality : 'medium', pr = Math.min(window.devicePixelRatio || 1, PRESETS[preset].pr);
@@ -53,26 +54,44 @@ export function createWorld(canvas, { quality = 'medium', onBuilding, onNpc, onF
   buildLand();
 
   // ——— karakter, pejalan kaki, kendaraan ———
-  const home = BY_ID.home.door, spawn = startPos && Number.isFinite(startPos.x) && Number.isFinite(startPos.z) && inWorld(startPos.x, startPos.z) && clearAt(startPos.x, startPos.z, 0.3) ? startPos : home; const player = makeHuman({ shirt: 0x2f6fbf }); player.scale.setScalar(0.62); player.position.set(spawn.x, 0, spawn.z); root.add(player);
+  const home = BY_ID.home.door, spawn = startPos && Number.isFinite(startPos.x) && Number.isFinite(startPos.z) && inWorld(startPos.x, startPos.z) && clearAt(startPos.x, startPos.z, 0.3) ? startPos : home; let playerOver = { ...(look || {}) }; const player = makePerson('warga', 1, playerOver); player.scale.setScalar(0.62); player.position.set(spawn.x, 0, spawn.z); root.add(player);
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.65, 24), new THREE.MeshBasicMaterial({ color: 0x2f6fbf, transparent: true, opacity: 0.9, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; player.add(ring); ring.scale.setScalar(1 / 0.62);
   const dest = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.45, 20), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false })); dest.rotation.x = -Math.PI / 2; dest.visible = false; root.add(dest);
   const dotGeo = new THREE.BufferGeometry(), dots = new THREE.Points(dotGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 5, sizeAttenuation: false, depthTest: false, transparent: true, opacity: 0.9 })); dots.renderOrder = 5; dots.frustumCulled = false; root.add(dots);
   const peds = [], cars = []; const shirts = [0xd9534f, 0x2f6fbf, 0x16a34a, 0xf59e0b, 0x7c3aed, 0xdb2777, 0x0e7490], skins = [0xe0a97c, 0xc68a5e, 0xf1c9a5, 0xa8714a];
   const lane = (a, b, off) => { const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1; return { ox: -dz / L * off, oz: dx / L * off }; };
   const nextNode = (cur, prev, r) => { const nb = nodes.filter(n => (Math.abs(n.i - cur.i) + Math.abs(n.j - cur.j)) === 1 && n !== prev); const l = nb.length ? nb : nodes.filter(n => (Math.abs(n.i - cur.i) + Math.abs(n.j - cur.j)) === 1); return l[Math.floor(r * l.length) % l.length]; };
+  let trafficK = { frac: 1, speed: 1, idx: 0.5 }; // lalu lintas (Poin 9): kepadatan & kecepatan kendaraan ambient mengikuti indeks lalu lintas Core
+  const applyTraffic = () => { const n = Math.max(1, Math.ceil(cars.length * trafficK.frac)); cars.forEach((c, i) => { c.hid = i >= n; c.mesh.visible = !c.hid; }); };
+  // Rupa warga dari sistem relasi (pekerjaan/umur/gender kontak) & ekspresi dari mood: seed → {role, age, female, expr}. Dipakai ulang saat spawnActors().
+  // Kendaraan milik pemain (parkir di rumah) & ternak/peliharaan (halaman Pusat Tani): dekorasi dari state Core, tanpa data sendiri.
+  const parked = [], herd = [];
+  const dropAll = arr => { for (const o of arr) { root.remove(o.mesh); } arr.length = 0; };
+  function setParked(list) { dropAll(parked); const b = BY_ID.home; if (!b) return 0; (list || []).slice(0, 4).forEach((v, i) => { const m = makeOwned(v.id, v.color); if (!m) return; m.position.set(b.door.x + 1.5 + i * 1.5, 0, b.z1 + 0.85); m.rotation.y = Math.PI / 2; root.add(m); parked.push({ mesh: m, id: v.id }); }); return parked.length; }
+  const HERD_CAP = { sapi: 2, kambing: 3, domba: 3, babi: 3, anjing: 2, kucing: 3, ayam: 5, bebek: 4, lebah: 4, kupu: 4, lele: 3, nila: 3, udang: 3 };
+  function setHerds(list) {
+    dropAll(herd); const b = BY_ID.farm; if (!b) return 0; let n = 0;
+    for (const h of list || []) { const cap = HERD_CAP[h.sp]; if (!cap || !(h.count > 0)) continue; for (let k = 0; k < Math.min(h.count, cap) && n < 26; k++, n++) {
+      const m = makeAnimal(h.sp); if (!m) continue; const sd = hash(n + 11, 41), sz = hash(n + 5, 43), hx = b.x0 + 0.6 + sd * (b.x1 - b.x0 - 1.2), hz = b.z1 + 1.0 + sz * 1.3; m.position.set(hx, 0, hz); m.rotation.y = hash(n, 47) * 6.28; root.add(m); herd.push({ mesh: m, hx, hz, ph: hash(n, 49) * 6.28, sp: h.sp, r: m.userData.size?.axis === 'x' ? 0.9 : 0.45 + hash(n, 53) * 0.35 }); } }
+    return herd.length;
+  }
+  function updateHerd(t) { for (const a of herd) { const w = t * 0.35 + a.ph, x = a.hx + Math.sin(w) * a.r, z = a.hz + Math.cos(w * 0.8) * a.r * 0.6, dx = x - a.mesh.position.x, dz = z - a.mesh.position.z; if (Math.hypot(dx, dz) > 1e-4) a.mesh.rotation.y = Math.atan2(dx, dz); a.mesh.position.x = x; a.mesh.position.z = z; animateAnimal(a.mesh, t, 1); } }
+  let lookFn = () => null; // seed → rupa dari kontak relasi (atau null = warga asing, rupa dari seed)
+  const buildPed = (seed, role) => { const lk = lookFn(seed); return makePerson(lk?.role || role, seed, lk ? { female: lk.female, age: lk.age, expr: lk.expr } : {}); };
   let wxk = { speed: 1, shelter: 0 }; // cuaca (C4): warga berteduh & lalu lintas melambat saat hujan
   const applyWx = () => { for (const p of peds) { p.hid = hash(p.seed, 77) < wxk.shelter; p.mesh.visible = !p.hid; } };
   function spawnActors() {
     for (const o of [...peds, ...cars]) root.remove(o.mesh); peds.length = 0; cars.length = 0; const P = PRESETS[preset], DN = REGION.density, nP = Math.max(2, Math.round(P.peds * DN.peds)), nC = Math.max(1, Math.round(P.cars * DN.cars)), SB = REGION.seedBase;
-    for (let k = 0; k < nP; k++) { const n0 = nodes[Math.floor(hash(k + SB, 3) * nodes.length)], role = REGION.roles[k % REGION.roles.length], mesh = makePerson(role, k + SB); mesh.scale.setScalar(0.62 * mesh.userData.hScale); root.add(mesh); if (!opts.shadows) mesh.traverse(q => { if (q.userData.isShadow) q.visible = false; }); peds.push({ r: 0.3, mesh, a: n0, b: nextNode(n0, null, hash(k + SB, 9)), t: hash(k, 5), v: 1.3, seed: k + SB, role }); }
+    for (let k = 0; k < nP; k++) { const n0 = nodes[Math.floor(hash(k + SB, 3) * nodes.length)], role = REGION.roles[k % REGION.roles.length], mesh = buildPed(k + SB, role); mesh.scale.setScalar(0.62 * mesh.userData.hScale); root.add(mesh); if (!opts.shadows) mesh.traverse(q => { if (q.userData.isShadow) q.visible = false; }); peds.push({ r: 0.3, mesh, a: n0, b: nextNode(n0, null, hash(k + SB, 9)), t: hash(k, 5), v: 1.3, seed: k + SB, role }); }
     const carColors = [0xe5484d, 0x2563eb, 0xf4f4f5, 0x16a34a, 0xfacc15, 0x7c3aed];
     for (let k = 0; k < nC; k++) { const n0 = nodes[Math.floor(hash(k + SB, 33) * nodes.length)], kind = REGION.vehicles[k % REGION.vehicles.length], mesh = makeVehicle(kind, carColors[k % carColors.length]); root.add(mesh); cars.push({ r: VEHICLE_R[kind], hl: VEHICLE_HL[kind], kind, mesh, a: n0, b: nextNode(n0, null, hash(k, 19)), t: hash(k, 7), v: VEHICLE_SPEED[kind], seed: k + 50 + SB }); }
+    applyTraffic();
   }
   spawnActors(); applyWx();
 
   // ——— perjalanan antarwilayah (adegan 3D terpisah: bus di jalan antarwilayah; kemajuan digerakkan jam game dari luar) ———
   const trip = { on: false, g: null, bus: null, p: 0, L: 220, from: null, to: null };
-  function buildTrip(fromId, toId) {
+  function buildTrip(fromId, toId, mode = 'bus') {
     if (trip.g) { scene.remove(trip.g); trip.g.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); }
     const g = new THREE.Group(), L = trip.L, FR = REGIONS[fromId], TO = REGIONS[toId];
     const pl = (w, d, x, y, z, c) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat(c)); m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); g.add(m); };
@@ -89,7 +108,7 @@ export function createWorld(canvas, { quality = 'medium', onBuilding, onNpc, onF
       if (def) { def.cx = x; def.cz = z; const m = buildModel(def); m.rotation.y = sz > 0 ? Math.PI : 0; g.add(m); }
     }
     mergeStatic(g);
-    const bus = makeVehicle('bus', 0x16a34a); bus.rotation.y = Math.PI / 2; bus.position.set(0, 0, 1.2); g.add(bus); trip.bus = bus; trip.g = g; g.visible = false; scene.add(g);
+    const bus = makeVehicle(mode === 'motor' ? 'bike' : mode === 'mobil' ? 'car' : 'bus', mode === 'bus' ? 0x16a34a : 0xe5484d); bus.rotation.y = Math.PI / 2; bus.position.set(0, 0, 1.2); g.add(bus); trip.bus = bus; trip.g = g; g.visible = false; scene.add(g);
   }
   function tripFrame(dt, hour) {
     const x = clamp(trip.p, 0, 1) * trip.L; trip.bus.position.x = x; trip.bus.position.y = Math.sin(t * 14) * 0.015;
@@ -98,7 +117,7 @@ export function createWorld(canvas, { quality = 'medium', onBuilding, onNpc, onF
     cam.position.set(target.x + Math.sin(yaw) * Math.cos(PITCH) * DIST, Math.sin(PITCH) * DIST, target.z + Math.cos(yaw) * Math.cos(PITCH) * DIST); cam.lookAt(target);
     const { c, dayF } = skyAt(hour); scene.background = c; hemi.intensity = Math.PI * (0.28 + 0.36 * dayF); sun.intensity = Math.PI * (0.06 + 0.50 * dayF); sun.color.setHex(dayF < 0.5 ? 0x8fa6ff : 0xfff1d0);
     nightK = lerp(nightK, 1 - dayF, 0.05); winMat.emissive.setRGB(1 * nightK, 0.82 * nightK, 0.45 * nightK); winMat.color.setHex(nightK > 0.5 ? 0xffe9a8 : 0xbfe3f2);
-    audio.update({ dt, dayF, market: 99, machine: 99, vehicles: [{ kind: 'bus', v: 6, d: 1, pan: 0 }] });
+    audio.update({ dt, dayF, market: 99, machine: 99, vehicles: [{ kind: trip.mode === 'motor' ? 'bike' : trip.mode === 'mobil' ? 'car' : 'bus', v: 6, d: 1, pan: 0 }] });
     renderer.render(scene, cam); if (frameN % 2 === 0) onFrame?.({ yaw, zoom, hour, route: 0, moving: false, follow: true, trip: trip.p });
   }
   /** Pindah wilayah aktif: bangun ulang peta, tempatkan karakter (di pintu bangunan `at` atau titik `pos`), hitung ulang aktor. */
@@ -108,7 +127,7 @@ export function createWorld(canvas, { quality = 'medium', onBuilding, onNpc, onF
     const d = BY_ID[at]?.door || BY_ID.home.door, p = pos && inWorld(pos.x, pos.z) && clearAt(pos.x, pos.z, 0.3) ? pos : d;
     player.position.set(p.x, 0, p.z); target.set(p.x, 0, p.z); trip.on = false; if (trip.g) trip.g.visible = false; root.visible = true; follow = true; return REGION.id;
   }
-  function startTrip(fromId, toId, p = 0) { buildTrip(fromId, toId); trip.from = fromId; trip.to = toId; trip.p = p; trip.on = true; root.visible = false; trip.g.visible = true; target.set(p * trip.L + 6, 0, 0); follow = true; }
+  function startTrip(fromId, toId, p = 0, mode = 'bus') { buildTrip(fromId, toId, mode); trip.from = fromId; trip.to = toId; trip.mode = mode; trip.p = p; trip.on = true; root.visible = false; trip.g.visible = true; target.set(p * trip.L + 6, 0, 0); follow = true; }
   function endTrip() { trip.on = false; if (trip.g) trip.g.visible = false; root.visible = true; }
 
   // ——— navigasi ———
@@ -122,9 +141,12 @@ export function createWorld(canvas, { quality = 'medium', onBuilding, onNpc, onF
     dotGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); dotGeo.setDrawRange(0, pos.length / 3);
   }
   let goal = null, stuck = 0, tries = 0, replanning = false, wish = null, curStep = 0, okT = 0, bestLen = Infinity, noProg = 0;
-  function walkTo(x, z) { pending = null; act = 0; goal = { x, z }; if (!replanning) tries = 0; const p = findPath(player.position.x, player.position.z, x, z); if (!p) { onNoRoute?.(); return false; } setRoute(p, p[p.length - 1] || { x, z }); follow = true; if (!replanning) audio.tap(); return true; }
+  // Gerbang gerak: karakter tidur / sedang beraktivitas tidak boleh berjalan (alasan dari Core lewat moveGate).
+  let gateT = 0;
+  function blocked() { const r = moveGate(); if (r) { onBlocked?.(r); return true; } return false; }
+  function walkTo(x, z) { if (blocked()) return false; pending = null; act = 0; goal = { x, z }; if (!replanning) tries = 0; const p = findPath(player.position.x, player.position.z, x, z); if (!p) { onNoRoute?.(); return false; } setRoute(p, p[p.length - 1] || { x, z }); follow = true; if (!replanning) audio.tap(); return true; }
   function replan() { if (!goal || ++tries > 8) { setRoute([]); pending = null; goal = null; onNoRoute?.(); return; } replanning = true; if (goal.id) goBuilding(goal.id); else walkTo(goal.x, goal.z); replanning = false; }
-  function goBuilding(id) { const b = BY_ID[id]; if (!b?.door) return false; pending = null; act = 0; goal = { id }; if (!replanning) tries = 0; const p = findPath(player.position.x, player.position.z, b.door.x, b.door.z); if (!p && Math.hypot(player.position.x - b.door.x, player.position.z - b.door.z) > 1.5) return false; pending = id; setRoute(p || [], b.door); follow = true; if (!p || !p.length) arrived(); return true; }
+  function goBuilding(id) { const b = BY_ID[id]; if (!b?.door) return false; if (!replanning && blocked()) return false; pending = null; act = 0; goal = { id }; if (!replanning) tries = 0; const p = findPath(player.position.x, player.position.z, b.door.x, b.door.z); if (!p && Math.hypot(player.position.x - b.door.x, player.position.z - b.door.z) > 1.5) return false; pending = id; setRoute(p || [], b.door); follow = true; if (!p || !p.length) arrived(); return true; }
   function arrived() { if (!pending) return; const b = BY_ID[pending]; player.rotation.y = Math.atan2(b.cx - player.position.x, b.cz - player.position.z); act = 0.9; audio.door(); }
 
   // ——— input ———
@@ -160,7 +182,7 @@ export function createWorld(canvas, { quality = 'medium', onBuilding, onNpc, onF
     const dayF = h < 4.5 || h >= 19.5 ? 0 : h < 6 ? (h - 4.5) / 1.5 : h < 18 ? 1 : (19.5 - h) / 1.5; return { c, dayF: clamp(dayF, 0, 1) }; }
   const tmp = new THREE.Vector3();
   function moveActor(a, dt, isCar) { const A = a.a, B = a.b, dx = B.x - A.x, dz = B.z - A.z, L = Math.hypot(dx, dz) || 1, qx = player.position.x - a.mesh.position.x, qz = player.position.z - a.mesh.position.z, yieldTo = (qx * dx + qz * dz) > 0 && Math.hypot(qx, qz) < (isCar ? 1.9 + a.r + a.hl : 1.0); let hold = yieldTo; if (yieldTo) { a.wait = (a.wait || 0) + dt; if (a.wait > 1.2) { a.go = 2; a.wait = 0; } } else a.wait = Math.max(0, (a.wait || 0) - dt); if ((a.go || 0) > 0) { a.go -= dt; hold = false; } // mengalah maksimal ±1,2 dtk agar tidak terjadi kebuntuan
-    a.t += hold ? 0 : a.v * wxk.speed * dt / L; if (a.t >= 1) { a.t = 0; const prev = a.a; a.a = B; a.b = nextNode(B, prev, hash(a.seed, Math.floor(t * 3) + 1)); }
+    a.t += hold ? 0 : a.v * wxk.speed * (isCar ? trafficK.speed : 1) * dt / L; if (a.t >= 1) { a.t = 0; const prev = a.a; a.a = B; a.b = nextNode(B, prev, hash(a.seed, Math.floor(t * 3) + 1)); }
     const { ox, oz } = lane(a.a, a.b, isCar ? 0.5 : 1.1), x = lerp(a.a.x, a.b.x, a.t) + ox, z = lerp(a.a.z, a.b.z, a.t) + oz; a.mesh.position.set(x, 0, z); a.mesh.rotation.y = Math.atan2(a.b.x - a.a.x, a.b.z - a.a.z); }
   // tabrakan pemain vs NPC/kendaraan (lingkaran) + jaga tidak pernah masuk tile terhalang
   function collide(ox, oz) {
@@ -179,7 +201,7 @@ export function createWorld(canvas, { quality = 'medium', onBuilding, onNpc, onF
         for (const [ux, uz] of cand) { const sx = x + ux * k, sz = z + uz * k; if (clearAt(sx, sz, 0.2)) { x = sx; z = sz; break; } }
       }
     };
-    for (const a of peds) if (!a.hid) push(a); for (const a of cars) push(a);
+    for (const a of peds) if (!a.hid) push(a); for (const a of cars) if (!a.hid) push(a);
     if (!clearAt(x, z, 0.15)) { x = ox; z = oz; } player.position.x = x; player.position.z = z;
   }
   let openK = 0;
@@ -189,6 +211,9 @@ export function createWorld(canvas, { quality = 'medium', onBuilding, onNpc, onF
     if (perf.slow > 3 && pr > 0.75) { pr = Math.max(0.75, pr - 0.25); perf.slow = 0; resize(); } perf.slow = perf.ms > 40 ? perf.slow + dt : Math.max(0, perf.slow - dt);
     const hour = hourFn(); let speed = 0;
     if (trip.on) { tripFrame(dt, hour); return; }
+    // jalan berhenti bila karakter tertidur / mulai beraktivitas di tengah perjalanan (dicek tiap ±0,4 dtk)
+    if (moving && (gateT -= dt) <= 0) { gateT = 0.4; if (blocked()) { moving = false; dest.visible = false; setRoute([]); goal = null; pending = null; act = 0; speed = 0; } }
+    if (herd.length) updateHerd(t);
     if (act > 0) { act -= dt; animateHuman(player, t, 0, 1); if (act <= 0) { const id = pending; pending = null; if (id && BY_ID[id]) onBuilding?.(BY_ID[id], true); } }
     else if (moving) { const p = route[0], ox = player.position.x, oz = player.position.z, dx = p.x - player.position.x, dz = p.z - player.position.z, d = Math.hypot(dx, dz), step = 3.6 * dt * Math.max(0.3, Math.min(1, speedFn())); speed = 1; wish = d > 1e-6 ? { x: dx / d, z: dz / d } : null; curStep = step;
       if (d <= step) { player.position.x = p.x; player.position.z = p.z; route.shift(); if (!route.length) { moving = false; dest.visible = false; setRoute([]); arrived(); } } else { player.position.x += dx / d * step; player.position.z += dz / d * step; player.rotation.y = Math.atan2(dx, dz); }
@@ -199,7 +224,7 @@ export function createWorld(canvas, { quality = 'medium', onBuilding, onNpc, onF
     else animateHuman(player, t, 0);
     if (!moving) { wish = null; collide(player.position.x, player.position.z); } // diam pun tidak boleh ditembus NPC/kendaraan
     const near = dyn.npc && Math.hypot(player.position.x - BY_ID.warung.cx, player.position.z - BY_ID.warung.cz) < 7; if (dyn.npc) animateHuman(dyn.npc, t, 0, near ? 1 : 0);
-    for (const p of peds) { if (p.hid) continue; moveActor(p, dt, false); animateHuman(p.mesh, t, 1); } for (const c of cars) moveActor(c, dt, true);
+    for (const p of peds) { if (p.hid) continue; moveActor(p, dt, false); animateHuman(p.mesh, t, 1); } for (const c of cars) { if (c.hid) continue; moveActor(c, dt, true); }
     ring.scale.setScalar((1 + Math.sin(t * 4) * 0.06) / 0.62); dest.scale.setScalar(1 + Math.sin(t * 6) * 0.12);
     // objek bergerak
     const wopen = isOpen(BY_ID.warung, hour) ? 1 : 0; openK += (wopen - openK) * Math.min(1, dt * 4); if (dyn.shutter) { const k = Math.max(0.05, 1 - openK); dyn.shutter.scale.y = 1.3 * k; dyn.shutter.position.y = 2.3 - 0.65 * k; }
@@ -216,9 +241,9 @@ export function createWorld(canvas, { quality = 'medium', onBuilding, onNpc, onF
     if (moving) { stepAcc += speed * 3.6 * dt; if (stepAcc > 0.85) { stepAcc = 0; audio.step(isRoad(Math.floor(player.position.x), Math.floor(player.position.z)) ? 'hard' : 'soft'); } } else stepAcc = 0.6;
     { const px = player.position.x, pz = player.position.z, dd = id => { const b = BY_ID[id]; return b ? Math.hypot(b.cx - px, b.cz - pz) : 99; };
       audio.update({ dt, dayF, market: Math.min(dd('warung'), dd('minimarket'), dd('umkm'), dd('bursa'), dd('hub')), machine: Math.min(dd('spbu'), dd('terminal')),
-        vehicles: cars.map(c => { const q = c.mesh.position; tmp.set(q.x, 0, q.z).project(cam); return { kind: c.kind, v: c.v, d: Math.hypot(q.x - px, q.z - pz), pan: tmp.x * 0.9 }; }) }); }
+        vehicles: cars.filter(c => !c.hid).map(c => { const q = c.mesh.position; tmp.set(q.x, 0, q.z).project(cam); return { kind: c.kind, v: c.v, d: Math.hypot(q.x - px, q.z - pz), pan: tmp.x * 0.9 }; }) }); }
     // jarak render & bayangan (pengaturan)
-    if (opts.drawDist) for (const o of [...peds, ...cars]) o.mesh.visible = Math.hypot(o.mesh.position.x - player.position.x, o.mesh.position.z - player.position.z) < opts.drawDist;
+    if (opts.drawDist) for (const o of [...peds, ...cars]) o.mesh.visible = !o.hid && Math.hypot(o.mesh.position.x - player.position.x, o.mesh.position.z - player.position.z) < opts.drawDist;
     renderer.render(scene, cam); if (frameN % 2 === 0) onFrame?.({ yaw, zoom, hour, route: routeLen, moving, follow });
   }
   const api = {
@@ -233,10 +258,23 @@ export function createWorld(canvas, { quality = 'medium', onBuilding, onNpc, onF
     }, get qa() { return { goal, tries, stuck, act, moving, pending }; }, // status internal untuk tes
     enterRegion, startTrip, endTrip, setTripProgress(p) { trip.p = clamp(+p || 0, 0, 1); }, get trip() { return { on: trip.on, p: trip.p, from: trip.from, to: trip.to }; }, get region() { return REGION.id; },
     goBuilding, walkTo, rotate(d = 1) { yawT += d * Math.PI / 2; }, zoomBy(k) { zoomT = clamp(zoomT * k, 0.45, 2.6); }, recenter() { follow = true; }, get follow() { return follow; },
-    setQuality(q) { if (!PRESETS[q]) return; preset = q; pr = Math.min(window.devicePixelRatio || 1, PRESETS[q].pr); resize(); spawnActors(); applyWx(); }, setWeather(w) { wxk = { speed: w?.rain ? (w.heavy ? 0.7 : 0.85) : 1, shelter: w?.rain ? (w.heavy ? 0.5 : 0.25) : 0 }; applyWx(); }, get quality() { return preset; },
+    setQuality(q) { if (!PRESETS[q]) return; preset = q; pr = Math.min(window.devicePixelRatio || 1, PRESETS[q].pr); resize(); spawnActors(); applyWx(); }, setTraffic(idx) { idx = clamp(+idx || 0, 0, 1); trafficK = { idx, frac: clamp(0.3 + 0.9 * idx, 0.3, 1), speed: clamp(1.15 - 0.6 * idx, 0.5, 1.1) }; applyTraffic(); }, get traffic() { return { ...trafficK, shown: cars.filter(c => !c.hid).length, total: cars.length }; }, setWeather(w) { wxk = { speed: w?.rain ? (w.heavy ? 0.7 : 0.85) : 1, shelter: w?.rain ? (w.heavy ? 0.5 : 0.25) : 0 }; applyWx(); }, get quality() { return preset; },
     project(x, y, z) { tmp.set(x, y, z).project(cam); const r = rect(); return { x: (tmp.x * 0.5 + 0.5) * r.width, y: (-tmp.y * 0.5 + 0.5) * r.height, visible: tmp.z < 1 && tmp.z > -1 }; },
     player, camera: cam, canvas, scene, BUILDINGS, target, get zoom() { return zoom; }, get aspect() { return aspect; }, get yaw() { return yaw; }, get routeLength() { return routeLen; },
     stats() { const i = renderer.info; return { fps: Math.round(perf.fps), ms: +perf.ms.toFixed(1), worstMs: +perf.worst.toFixed(1), drawCalls: i.render.calls, triangles: i.render.triangles, geometries: i.memory.geometries, textures: i.memory.textures, pixelRatio: pr, preset, peds: peds.length, pedsOut: peds.filter(q => !q.hid).length, cars: cars.length }; },
+    setParked, setHerds, get parked() { return parked.map(p => ({ id: p.id, x: p.mesh.position.x, z: p.mesh.position.z })); }, get herd() { return herd.map(h => ({ sp: h.sp, x: h.mesh.position.x, z: h.mesh.position.z })); },
+    /** Ganti seragam/rupa pemain (mis. pekerjaan). role: id peran dari roleForJob; over: opsi tampilan (usia, gender, rambut…). Pose/posisi tetap. */
+    setPlayerLook(role = 'warga', over = {}) {
+      const next = { ...playerOver, ...over }, key = JSON.stringify([role, next]); if (player.userData.lookKey === key) return player.userData.role; // tak berubah → tidak membangun ulang
+      playerOver = next; const n = makePerson(role, 1, playerOver), expr = player.userData.expr;
+      for (const c of [...player.children]) player.remove(c); for (const c of [...n.children]) player.add(c);
+      player.userData = { ...n.userData, lookKey: key }; if (expr) player.userData.setExpression?.(expr); if (!opts.shadows) player.traverse(o => { if (o.userData.isShadow) o.visible = false; });
+      return player.userData.role;
+    },
+    setPlayerExpr(e) { player.userData.setExpression?.(e); return player.userData.expr; },
+    /** fn(seed) → {role, age, female, expr} | null. Warga yang dipetakan ke kontak dibangun ulang di tempat yang sama (posisi/arah/skala/visibilitas dipertahankan); respawn (wilayah/kualitas) ikut memakai fn. */
+    setResidentLooks(fn) { lookFn = typeof fn === 'function' ? fn : () => null; let n = 0; for (const p of peds) { const lk = lookFn(p.seed); if (!lk) continue; const old = p.mesh, m = buildPed(p.seed, p.role); m.position.copy(old.position); m.rotation.copy(old.rotation); m.scale.copy(old.scale); m.visible = old.visible; root.remove(old); root.add(m); if (!opts.shadows) m.traverse(q => { if (q.userData.isShadow) q.visible = false; }); p.mesh = m; p.role = lk.role || p.role; p.look = lk; n++; } return n; },
+    get residents() { return peds.map(p => ({ seed: p.seed, role: p.role, age: p.mesh.userData.age, style: p.mesh.userData.style, expr: p.mesh.userData.expr })); },
     dispose() { this.stop(); renderer.dispose(); },
   };
   return api;

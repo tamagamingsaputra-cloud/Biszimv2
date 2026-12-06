@@ -2,6 +2,7 @@
 // aktivitas pribadi yang memakan waktu game, inventori rumah, dan moda perjalanan harian.
 // Semua perubahan nilai terjadi di sini (per tick 30 menit + saat aktivitas selesai). UI hanya membaca.
 import { NEEDS, NEED_RULES as R, HOME_ACTIONS } from '../data/needs-rules.js';
+import { scaleFx } from './housing.js';
 import { TIME_RULES as TR } from '../data/time-rules.js';
 import * as CAL from './calendar.js';
 import * as ST from './storage.js';
@@ -85,6 +86,8 @@ export function needsTick(g) {
     for (const [k, v] of Object.entries(R.accident)) add(k, v); setVal('bladder', 100);
     x.log('kehidupan', 'Karakter tidak sempat ke toilet — kebersihan −40, mood −20. Perhatikan indikator kandung kemih.');
   }
+  // kehadiran sekolah NYATA: tiap tick dalam jam sekolah dicatat (dikirim ke server saat sinkron pendidikan)
+  { const sc = x.schedule(d), hh = tod / 2; if (sc.school && hh >= sc.school[0] && hh < sc.school[1]) { const at = (life.attend ||= {}), r0 = (at[d] ||= { total: 0, ticks: 0, sick: false }); r0.total++; if (state === 'school') r0.ticks++; if (level('health') === 'critical') r0.sick = true; const ks = Object.keys(at); if (ks.length > 45) for (const k of ks.sort((a, b) => a - b).slice(0, ks.length - 45)) delete at[k]; } }
   // performa (rata-rata selama sekolah/kerja)
   if (state === 'school' || state === 'work') { life.perfAcc.sum += perfFactor(); life.perfAcc.n++; }
   // makan keluarga otomatis
@@ -114,11 +117,20 @@ function familyMeal(g, d, fm, state) {
 // ——— perjalanan harian ———
 export const COMMUTE_FX = {
   jalan: { energy: -6, hygiene: -6, stress: 2 }, sepeda: { energy: -4, hygiene: -4, mood: 1 }, bus: { energy: -2, stress: 1 }, ojek: { energy: -1 },
+  motor: { energy: -3, hygiene: -3, stress: 1 }, mobil: { energy: -1 }, // kendaraan pribadi (Poin 9): BBM, lalu lintas & kecelakaan dihitung engine/vehicle.js lewat Core
 };
+/** Kendaraan pribadi: Core menghitung BBM/lalu lintas/kecelakaan; bila tak bisa jalan (BBM habis, tanpa SIM, di bengkel) karakter berjalan kaki. */
+function privateTrip(x, mode, dir, d, h) {
+  if (mode !== 'motor' && mode !== 'mobil') return mode;
+  const r = x.vehicleTrip?.(dir, d, h, mode);
+  if (r && r.ok) { if (r.fx) applyFx(r.fx); return mode; }
+  x.log('transport', `Tidak bisa berkendara ${mode} (${r?.reason || 'tidak tersedia'}). Karakter ${dir === 'pulang' ? 'pulang' : 'berangkat'} berjalan kaki.`); return 'jalan';
+}
 function commute(d, h) {
   const x = X(), life = L(); life.commuteDay = d;
   let mode = life.commute || 'jalan';
   if (mode === 'sepeda' && !life.owned.sepeda) mode = 'jalan';
+  mode = privateTrip(x, mode, 'berangkat', d, h);
   applyFx(COMMUTE_FX[mode]);
   const rainFx = x.rainFx?.(mode, d, h); if (rainFx) { applyFx(rainFx); x.log('transport', `Perjalanan ${mode === 'bus' ? 'menunggu bus' : mode} di tengah hujan: kebersihan dan suasana hati turun.`); } // cuaca (C4)
   if (mode === 'bus' || mode === 'ojek') x.finQueue({ kind: 'commute', mode, day: d });
@@ -126,6 +138,8 @@ function commute(d, h) {
 function commuteHome(d, h) {
   const x = X(), life = L(); life.returnDay = d;
   let mode = life.commute || 'jalan'; if (mode === 'sepeda' && !life.owned.sepeda) mode = 'jalan';
+  mode = privateTrip(x, mode, 'pulang', d, h);
+  if (mode === 'motor' || mode === 'mobil') applyFx(COMMUTE_FX[mode]);
   const rainFx = x.rainFx?.(mode, d, h); if (rainFx) { applyFx(rainFx); x.log('transport', `Pulang ${mode === 'bus' ? 'naik bus' : mode} kehujanan: kebersihan dan suasana hati turun.`); }
 }
 /** Dipanggil engine keuangan bila tarif perjalanan gagal dibayar: karakter berjalan kaki. */
@@ -142,6 +156,8 @@ export function perfFactor() {
   return clamp(f, 0.4, 1);
 }
 /** Rata-rata faktor performa selama jam kerja/sekolah hari ini; di-reset tiap akhir hari. */
+/** Petunjuk kehadiran hari-hari lampau yang teramati (untuk /api/edu/advance). Hari berjalan dikecualikan (belum selesai). */
+export const attendHints = today => { const o = {}; for (const [k, v] of Object.entries(L()?.attend || {})) if (Number(k) < today) o[k] = v; return o; };
 export function takeDayPerf() { const a = L().perfAcc; const v = a.n ? a.sum / a.n : perfFactor(); L().perfAcc = { sum: 0, n: 0 }; return v; }
 
 // ——— efek & riwayat ———
@@ -161,6 +177,14 @@ export function blockedReason({ allowDuringActivity = false } = {}) {
   return null;
 }
 const pad = n => String(n).padStart(2, '0');
+/** Alasan karakter TIDAK boleh berjalan di dunia 3D: sedang beraktivitas atau tidur. null = boleh. (Sekolah/kerja tetap boleh berjalan.) */
+export function moveBlockedReason() {
+  const x = X(), life = L(); if (!life || x.stale()) return null;
+  const a = life.activity; if (a && a.kind !== 'travel') return `Karakter sedang ${a.label.toLowerCase()} — selesai pukul ${CAL.fmtHM(a.endAbs % 86400)}. Tunggu atau selesaikan dulu.`;
+  const h = ((x.g() % T) / 2) + (x.sec() % SPT) / 3600;
+  if (h < TR.sleep.to || h >= TR.sleep.from) return `Karakter sedang tidur (${pad(TR.sleep.from)}:00–${pad(TR.sleep.to)}:00). Bisa berjalan lagi pukul ${pad(TR.sleep.to)}:00.`;
+  return null;
+}
 /** Apakah aktivitas selama `min` menit akan menabrak jam tidur/sekolah/kerja? */
 export function overlapReason(min) {
   const x = X(), d = x.day(), now = x.sec(), end = now + min * 60, sch = x.schedule(d);
@@ -178,10 +202,12 @@ export function addInventory(item, qty = 1) {
 }
 export function homeAction(id) {
   const a = HOME_ACTIONS.find(x => x.id === id); if (!a) return { ok: false, error: 'Aksi tidak dikenal.' };
-  const why = blockedReason() || overlapReason(a.min); if (why) return { ok: false, error: why };
+  const why = blockedReason() || overlapReason(a.min) || X().homeBlock?.(a.id); if (why) return { ok: false, error: why }; // homeBlock: utilitas diputus/gangguan
   if (a.uses && invCount(a.uses) <= 0) return { ok: false, error: 'Sabun & sampo habis. Beli di SerbaMart 24 atau Pasarku, atau pilih "Mandi tanpa sabun".' };
   if (a.uses) useInv(a.uses);
-  return start({ kind: a.id, label: a.label, min: a.min, fx: a.fx, set: a.set, rateState: a.rateState });
+  const m = X().homeBonus?.(a.bonus || a.group) ?? 1; // interior/renovasi hunian (Poin 10) menambah efek menguntungkan aksi rumah
+  const fx = scaleFx(a.fx, m);
+  return start({ kind: a.id, label: a.label, min: a.min, fx, set: a.set, rateState: a.rateState });
 }
 /** Konsumsi barang dari inventori (mis. roti, air mineral, vitamin). */
 export function consume(key) {
@@ -211,6 +237,6 @@ export function finishNow() {
   x.advance(Math.max(0, a.endAbs - x.abs())); checkActivity(); return { ok: true };
 }
 export function activityProgress() { const x = X(), a = L()?.activity; if (!a) return null; return { ...a, pct: clamp((x.abs() - a.startAbs) / (a.endAbs - a.startAbs), 0, 1), leftSec: Math.max(0, a.endAbs - x.abs()) }; }
-export function setCommute(mode) { if (!COMMUTE_FX[mode]) return { ok: false, error: 'Moda tidak dikenal.' }; if (mode === 'sepeda' && !L().owned.sepeda) return { ok: false, error: 'Belum punya sepeda. Beli di Pasarku.' }; L().commute = mode; X().save(); X().emit('change'); return { ok: true, msg: 'Moda perjalanan harian diubah.' }; }
+export function setCommute(mode) { if (!COMMUTE_FX[mode]) return { ok: false, error: 'Moda tidak dikenal.' }; if ((mode === 'motor' || mode === 'mobil') && !X().hasVehicle?.(mode)) return { ok: false, error: `Belum punya ${mode}. Beli di Dealer (Perkotaan/Metropolitan).` }; if (mode === 'sepeda' && !L().owned.sepeda) return { ok: false, error: 'Belum punya sepeda. Beli di Pasarku.' }; L().commute = mode; X().save(); X().emit('change'); return { ok: true, msg: 'Moda perjalanan harian diubah.' }; }
 export function setAutoMeals(on) { L().autoMeals = !!on; X().save(); X().emit('change'); return { ok: true }; }
 export function setNeedsQA(obj) { for (const [k, v] of Object.entries(obj)) setVal(k, v); }

@@ -14,6 +14,9 @@ export const faithById = id => FAITHS.find(f => f.id === id) || null;
 export const PARK_ACTIONS = Object.freeze([
   { id: 'duduk', label: 'Duduk santai', min: 30, fx: { mood: 4, stress: -3 }, note: 'Menikmati udara taman.' },
   { id: 'jalan', label: 'Jalan santai', min: 45, fx: { energy: -4, mood: 5, health: 1, stress: -2 }, note: 'Jalan keliling taman.' },
+  { id: 'lari', label: 'Lari pagi', min: 40, fx: { energy: -10, health: 3, mood: 5, thirst: -10, hygiene: -5, stress: -4 }, note: 'Berlari mengelilingi taman.' },
+  { id: 'baca-taman', label: 'Baca di bangku taman', min: 40, fx: { mood: 3, stress: -5 }, note: 'Membaca di bawah pohon.' },
+  { id: 'burung', label: 'Beri makan burung', min: 15, fx: { mood: 3, stress: -2 }, note: 'Menabur remah untuk burung.' },
 ]);
 /** Aksi ibadah sesuai agama karakter; null bila belum memilih agama. */
 export const worshipAction = f => f ? { id: 'ibadah', label: f.rite, min: 20, fx: { stress: -5, mood: 3 }, note: `Di ${f.place.toLowerCase()}.` } : null;

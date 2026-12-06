@@ -15,12 +15,12 @@ const game = (day, h, cash, extra = {}) => ({ charId: 'c', createdAt: 1, clock: 
 const D = 6840 + 3, V = 'mp-a', PIN = '482915', S = 'shopindo', L = 'lazamall', T = 'tokomart', B = 'belanjaplus';
 const g = (m, path, c) => call(V, 'GET', `/api/mp/${m}/${path}${path.includes('?') ? '&' : '?'}day=${c.day}&sec=${c.sec}`);
 const p = (m, path, body, c) => call(V, 'POST', `/api/mp/${m}/${path}`, { clock: c, ...body });
-const reg = { name: 'Uji Belanja', username: 'ujibelanja', email: 'uji@contoh.id', phone: '081234567890', password: 'rahasia123', address: 'Jl. Merdeka No. 10', city: 'Pacitan', province: 'Jawa Timur' };
+const reg = { name: 'Uji Belanja', username: 'ujibelanja', email: 'uji@bizsim.test', phone: '0000-1234-5678', password: 'rahasia123', address: 'Jl. Kenanga No. 10', city: 'Tanjung Asri', province: 'Pesisir Timur' };
 const sync = async (c, cash) => call(V, 'PUT', '/api/game', { game: game(c.day, c.sec / 3600, cash, { shopSeq: (await call(V, 'GET', '/api/shop/grants?after=0')).shopSeq, finSeq: (await call(V, 'GET', '/api/fin/state')).finSeq }) });
 let C = clk(D, 10);
 
 await t('persiapan: karakter dewasa, save, PIN, rekening bank', async () => {
-  assert.ok((await call(V, 'POST', '/api/profile', { name: 'Uji Belanja', birthDate: '2019-09-01', family: 'menengah', city: 'Pacitan', gameDay: 0 })).ok);
+  assert.ok((await call(V, 'POST', '/api/profile', { name: 'Uji Belanja', birthDate: '2019-09-01', family: 'menengah', city: 'Tanjung Asri', gameDay: 0 })).ok);
   assert.ok((await call(V, 'PUT', '/api/game', { game: game(D, 10, 5_000_000) })).ok);
   assert.ok((await call(V, 'POST', '/api/fin/pin', { pin: PIN })).ok);
   const o = await call(V, 'POST', '/api/fin/open', { idem: idem(), kind: 'bank', provider: 'bnr', initial: 3_000_000, pin: PIN, clock: C }); assert.ok(o.ok, o.error);
@@ -35,7 +35,7 @@ await t('belum daftar/masuk → 401, tidak bisa melihat katalog', async () => {
   const r = await g(S, 'products', C); assert.equal(r.status, 401); assert.equal(r.code, 'mp-noaccount');
 });
 await t('registrasi: validasi, sukses, ganda ditolak, password ter-hash', async () => {
-  for (const bad of [{ username: 'A!' }, { email: 'x' }, { phone: '123' }, { password: 'pendek' }, { city: 'Atlantis' }, { province: 'Bali' }]) { const r = await p(S, 'register', { ...reg, ...bad }, C); assert.equal(r.ok, false, JSON.stringify(bad)); }
+  for (const bad of [{ username: 'A!' }, { email: 'x' }, { phone: '123' }, { phone: '081234567890' }, { email: 'uji@gmail.com' }, { address: 'Jl. Merdeka No. 10' }, { address: 'Jl. Niaga Raya No. 5' }, { address: 'Jl. Kenanga 5' }, { password: 'pendek' }, { city: 'Atlantis' }, { province: 'Bali' }]) { const r = await p(S, 'register', { ...reg, ...bad }, C); assert.equal(r.ok, false, JSON.stringify(bad)); }
   const r = await p(S, 'register', reg, C); assert.ok(r.ok, r.error);
   assert.equal((await p(S, 'register', reg, C)).status, 409);
   const me = await g(S, 'me', C); assert.equal(me.account.username, 'ujibelanja'); assert.equal(me.addresses.length, 1); assert.equal(me.addresses[0].isDefault, 1);
@@ -51,16 +51,16 @@ await t('logout, login salah/benar, sesi bertahan setelah refresh (disimpan di D
 });
 await t('akun terpisah per marketplace; akun lain belum ada', async () => {
   assert.equal((await g(L, 'me', C)).status, 401);
-  assert.ok((await p(L, 'register', { ...reg, username: 'ujilaza', email: 'l@contoh.id' }, C)).ok);
+  assert.ok((await p(L, 'register', { ...reg, username: 'ujilaza', email: 'laza@bizsim.test' }, C)).ok);
   assert.equal((await g(L, 'me', C)).account.username, 'ujilaza');
 });
 await t('edit profil, ganti password, kelola alamat', async () => {
-  assert.ok((await p(S, 'profile', { name: 'Uji Baru', email: 'baru@contoh.id', phone: '081299998888' }, C)).ok); assert.equal((await g(S, 'me', C)).account.name, 'Uji Baru');
+  assert.ok((await p(S, 'profile', { name: 'Uji Baru', email: 'baru@bizsim.test', phone: '0000-9999-8888' }, C)).ok); assert.equal((await g(S, 'me', C)).account.name, 'Uji Baru');
   assert.equal((await p(S, 'password', { old: 'salah', password: 'barubaru12' }, C)).ok, false);
   assert.equal((await p(S, 'password', { old: 'rahasia123', password: 'sama' }, C)).ok, false);
   assert.ok((await p(S, 'password', { old: 'rahasia123', password: 'baru12345' }, C)).ok);
   await p(S, 'logout', {}, C); assert.equal((await p(S, 'login', { username: 'ujibelanja', password: 'rahasia123' }, C)).ok, false); assert.ok((await p(S, 'login', { username: 'ujibelanja', password: 'baru12345' }, C)).ok);
-  const a = await p(S, 'address', { op: 'add', label: 'Kantor', name: 'Uji', phone: '081211112222', address: 'Jl. Kantor 5', city: 'Malang', province: 'Jawa Timur' }, C); assert.ok(a.ok, a.error); assert.equal(a.addresses.length, 2);
+  const a = await p(S, 'address', { op: 'add', label: 'Kantor', name: 'Uji', phone: '0000-1111-2222', address: 'Jl. Niaga Raya No. 5', city: 'Arunika', province: 'Pesisir Timur' }, C); assert.ok(a.ok, a.error); assert.equal(a.addresses.length, 2);
   const id = a.addresses.find(x => x.label === 'Kantor').id; assert.ok((await p(S, 'address', { op: 'default', id }, C)).addresses.find(x => x.id === id).isDefault);
   const del = await p(S, 'address', { op: 'delete', id }, C); assert.equal(del.addresses.length, 1); assert.equal(del.addresses[0].isDefault, 1);
   assert.equal((await p(S, 'address', { op: 'delete', id: del.addresses[0].id }, C)).ok, false, 'minimal satu alamat');
@@ -111,7 +111,7 @@ await t('keranjang: tambah, ubah jumlah, variasi, pilih, hapus, batas stok', asy
   assert.equal((await p(S, 'cart', { op: 'add', listing: 'tidak-ada', qty: 1 }, C)).status, 404);
 });
 await t('voucher: daftar 8 jenis, klaim, ganda, kuota, syarat belanja minimal', async () => {
-  const kinds = new Set(); for (const m of [S, L, T, B]) { if (m !== S) { const rg = await p(m, 'register', { ...reg, username: 'uji' + m, email: m + '@contoh.id' }, C); assert.ok(rg.ok || rg.status === 409, rg.error); } const v = await g(m, 'vouchers', C); for (const x of v.vouchers) { kinds.add(x.kind); kinds.add('scope:' + x.scope); } }
+  const kinds = new Set(); for (const m of [S, L, T, B]) { if (m !== S) { const rg = await p(m, 'register', { ...reg, username: 'uji' + m, email: m + '@bizsim.test' }, C); assert.ok(rg.ok || rg.status === 409, rg.error); } const v = await g(m, 'vouchers', C); for (const x of v.vouchers) { kinds.add(x.kind); kinds.add('scope:' + x.scope); } }
   for (const k of ['pct', 'fixed', 'freeship', 'cashback', 'scope:seller', 'scope:newuser', 'scope:event', 'scope:exclusive']) assert.ok(kinds.has(k), 'jenis voucher: ' + k);
   const v = await g(S, 'vouchers', C); const hemat = v.vouchers.find(x => x.code === 'SHO-HEMAT10'); assert.equal(hemat.state, 'claimable');
   const c1 = await p(S, 'vouchers/claim', { code: 'SHO-HEMAT10' }, C); assert.ok(c1.ok, c1.error); assert.equal((await p(S, 'vouchers/claim', { code: 'SHO-HEMAT10' }, C)).status, 409);
@@ -225,7 +225,7 @@ await t('Tokomart tidak menerima metode paylater; Laza punya kebijakan sendiri',
 });
 await t('data persisten & terhapus saat karakter baru', async () => {
   const C2 = clk(D + 200, 10); await sync(C2, 5_000_000); assert.ok((await g(S, 'me', C2)).ok, 'akun bertahan');
-  assert.ok((await call(V, 'POST', '/api/profile', { name: 'Baru', birthDate: '2019-09-01', family: 'menengah', city: 'Pacitan', gameDay: 0 })).ok);
+  assert.ok((await call(V, 'POST', '/api/profile', { name: 'Baru', birthDate: '2019-09-01', family: 'menengah', city: 'Tanjung Asri', gameDay: 0, replace: true })).ok);
   assert.ok((await call(V, 'PUT', '/api/game', { game: game(D + 200, 10, 100000) })).ok);
   const l = await call(V, 'GET', '/api/mp/launcher' + q(C2)); assert.ok(l.markets.every(m => m.account === null && m.paylater === null));
 });

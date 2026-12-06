@@ -20,6 +20,11 @@ export const NAV = [
   { id: 'investments', href: 'investments.html', label: 'Investments', short: 'Invest', icon: 'invest', group: 'Uang & Aset' },
   { id: 'business', href: 'business.html', label: 'Business', short: 'Business', icon: 'business', group: 'Uang & Aset' },
   { id: 'seller', href: 'seller.html', label: 'Seller Center', short: 'Seller', icon: 'store', group: 'Uang & Aset' },
+  { id: 'farm', href: 'farm.html', label: 'Tani & Ternak', short: 'Tani', icon: 'leaf', group: 'Uang & Aset' },
+  { id: 'vehicle', href: 'vehicle.html', label: 'Kendaraan', short: 'Kendaraan', icon: 'bus', group: 'Uang & Aset' },
+  { id: 'housing', href: 'housing.html', label: 'Hunian', short: 'Hunian', icon: 'home', group: 'Uang & Aset' },
+  { id: 'utilities', href: 'utilities.html', label: 'Utilitas & Jalan', short: 'Utilitas', icon: 'tool', group: 'Uang & Aset' },
+  { id: 'documents', href: 'documents.html', label: 'Dokumen', short: 'Dokumen', icon: 'doc', group: 'Karier & Ilmu' },
   { id: 'education', href: 'education.html', label: 'Education', short: 'Edu', icon: 'education', group: 'Karier & Ilmu' },
   { id: 'career', href: 'career.html', label: 'Career & Jobs', short: 'Career', icon: 'career', group: 'Karier & Ilmu' },
   { id: 'studio', href: 'studio.html', label: 'Creator Studio', short: 'Studio', icon: 'studio', group: 'Karier & Ilmu' },
@@ -37,7 +42,7 @@ export const MENU = [
     ['finance', 'finance.html#riwayat', 'Riwayat', 'history'], ['finance', 'finance.html#tagihan', 'Tagihan Kartu', 'doc'] ] },
   { title: 'Aset & Usaha', items: [
     ['market', 'market.html', 'Asset Market', 'market'], ['investments', 'investments.html#portfolio', 'Portofolio', 'chart'], ['investments', 'investments.html#tanah', 'Tanah', 'land'],
-    ['investments', 'investments.html#emas', 'Emas', 'gold'], ['investments', 'investments.html#deposito', 'Deposito', 'lock'], ['business', 'business.html', 'Business', 'business'], ['seller', 'seller.html', 'Seller Center', 'store'] ] },
+    ['investments', 'investments.html#emas', 'Emas', 'gold'], ['investments', 'investments.html#deposito', 'Deposito', 'lock'], ['business', 'business.html', 'Business', 'business'], ['seller', 'seller.html', 'Seller Center', 'store'], ['farm', 'farm.html', 'Tani & Ternak', 'leaf'], ['vehicle', 'vehicle.html', 'Kendaraan', 'bus'], ['housing', 'housing.html', 'Hunian', 'home'] ] },
   { title: 'Karier & Pendidikan', items: [
     ['education', 'education.html#overview', 'Education', 'education'], ['education', 'education.html#exam', 'Ruang Ujian', 'exam'], ['career', 'career.html#jobs', 'Lowongan', 'career'],
     ['career', 'career.html#active', 'Pekerjaan & Payroll', 'task'], ['career', 'career.html#internships', 'Program Magang', 'briefcase-business'], ['life', 'life.html#inventaris', 'Inventaris Rumah', 'box'], ['studio', 'studio.html', 'Creator Studio', 'studio'], ['studio', 'studio.html#live', 'Live Studio', 'broadcast'] ] },

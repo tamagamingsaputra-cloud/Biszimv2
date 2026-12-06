@@ -4,6 +4,8 @@ const S = (body, vb = 32) => `<svg viewBox="0 0 ${vb} ${vb}" width="100%" height
 const R = (x, y, w, h, f, r = 2) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}"/>`, Ci = (x, y, r, f) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}"/>`, P = (d, f, extra = '') => `<path d="${d}" fill="${f}" ${extra}/>`;
 export const IC = {
   coin: S(Ci(16, 16, 13, '#F59E0B') + Ci(16, 16, 9.5, '#FCD34D') + R(14.6, 9, 2.8, 14, '#F59E0B', 1.4)), sun: S(Ci(16, 16, 7, '#F59E0B') + [0, 45, 90, 135, 180, 225, 270, 315].map(a => `<rect x="15" y="2" width="2" height="5" rx="1" fill="#F59E0B" transform="rotate(${a} 16 16)"/>`).join('')),
+  tv: S(R(3, 6, 26, 17, '#334155', 3) + R(5.5, 8.5, 21, 12, '#38BDF8', 1.5) + R(11, 25, 10, 2.5, '#64748B', 1) + P('M10 4 16 7 22 4', 'none', 'stroke="#64748B" stroke-width="1.6"')),
+  wave: S(R(9, 14, 14, 13, '#FBBF24', 5) + R(8, 6, 3.4, 11, '#FBBF24', 1.7) + R(12, 3.5, 3.4, 12, '#FBBF24', 1.7) + R(16, 3.5, 3.4, 12, '#FBBF24', 1.7) + R(20, 6, 3.4, 10, '#FBBF24', 1.7) + P('M25 8c2 1 3 3 3 5', 'none', 'stroke="#F59E0B" stroke-width="1.6"')),
   moon: S(P('M22 4a12 12 0 1 0 6 20A10 10 0 0 1 22 4z', '#8B9CF4')), plus: S(Ci(16, 16, 14, '#16A34A') + R(14.5, 8, 3, 16, '#fff', 1.5) + R(8, 14.5, 16, 3, '#fff', 1.5)),
   minus: S(Ci(16, 16, 14, '#64748B') + R(8, 14.5, 16, 3, '#fff', 1.5)), eye: S(P('M2 16c4-7 8-10 14-10s10 3 14 10c-4 7-8 10-14 10S6 23 2 16z', '#E5E7EB') + Ci(16, 16, 6, '#6B4F3A') + Ci(16, 16, 2.5, '#111827') + Ci(18, 14, 1.2, '#fff')),
   target: S(Ci(16, 16, 12, '#fff', 0) + `<circle cx="16" cy="16" r="10" fill="none" stroke="#2563EB" stroke-width="3"/>` + Ci(16, 16, 4, '#2563EB') + R(15, 1, 2, 6, '#2563EB', 1) + R(15, 25, 2, 6, '#2563EB', 1) + R(1, 15, 6, 2, '#2563EB', 1) + R(25, 15, 6, 2, '#2563EB', 1)),
@@ -38,7 +40,7 @@ export function itemIcon(it, fb = 'box') {
 }
 export const ic = (n, cls = '') => `<span class="k-ic ${cls}">${IC[n] || IC.info}</span>`;
 export const CAT_COLOR = { rumah: '#C2543A', edu: '#D9534F', sehat: '#E5484D', umum: '#16A34A', transport: '#64748B', makan: '#E8833A', uang: '#2563EB', belanja: '#16A34A', karier: '#0E7490', invest: '#7C3AED', bisnis: '#DB2777' };
-export const CAT_ICON = { home: 'home', school: 'school', clinic: 'hospital', park: 'tree', spbu: 'fuel', warung: 'food', balai: 'calendar', bank: 'bank', minimarket: 'cart', terminal: 'bus', office: 'briefcase', bursa: 'chart', hub: 'truck', umkm: 'store', goldshop: 'gold', dealer: 'truck', police: 'lock', fire: 'sun' };
+export const CAT_ICON = { home: 'home', school: 'school', clinic: 'hospital', park: 'tree', spbu: 'fuel', warung: 'food', balai: 'calendar', bank: 'bank', minimarket: 'cart', terminal: 'bus', office: 'briefcase', bursa: 'chart', hub: 'truck', umkm: 'store', farm: 'tree', goldshop: 'gold', dealer: 'truck', police: 'lock', fire: 'sun' };
 
 /** Bottom sheet sederhana (satu pada satu waktu). */
 export function sheet(host, html, { onClose } = {}) {

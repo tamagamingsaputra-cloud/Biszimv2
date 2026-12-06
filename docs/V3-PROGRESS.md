@@ -1,29 +1,69 @@
-# V3 Master PRD — progres per titik (File 2 Project) — v7.6.7, 13 Nov 2026
-Label V4: NOT STARTED / IN PROGRESS / PARTIAL / IMPLEMENTED / TESTED / BLOCKED. Urutan = urutan dokumen.
+# V3 — progres per titik, versi gabungan (v7.6.35, 5 Des 2026)
 
-| § | Titik | Status | Bukti / catatan |
+**Sumber utama:** `BizSim_Gabungan_Lengkap_V3-V7_Dengan_Gambar_Referensi` (12 dokumen, 355 hlm). Urutan kerja = urutan dokumen: **V3 (dok 1–5) → V4 (6–7) → V5 (8–9) → V6 (10) → V7 (11) → SkillPack 3D (12)**. V7 TIDAK dikerjakan sebelum V3 tuntas dan disetujui.
+Label jujur: NOT STARTED / PARTIAL / IMPLEMENTED / TESTED / BLOCKED / UNKNOWN. TESTED = ada uji otomatis yang lulus (shim server, bukan express/SQLite asli; bukan perangkat Android asli).
+Gambar referensi (halaman 1 file gabungan) = acuan gaya tampilan saja, bukan aset final. Referensi 6 (katalog rumah/jalan/kendaraan/interior/UI 3D mandiri) dipakai sebagai acuan arah.
+
+## A. Dok 2 — "V3 Master PRD Workflow Roadmap Complete" (§1–§14, daftar poin yang dilacak sejak v7.6.7)
+| § | Titik | Status | Bukti / sisa |
 |---|---|---|---|
-| 1–2 | Aturan dasar, satu Core, 3D mandiri | PARTIAL | panel native 11 bangunan + Tas (TESTED, stub API); SPBU/terminal/ibadah belum aktif |
-| 3 | Tiga wilayah, ruang kosong, konstruksi bertahap | NOT STARTED | 1 wilayah |
-| 4 | Offline pause, day-night, kalender, save | PARTIAL | waktu hanya jalan saat sesi aktif (Core lama, calendar 23 uji); kalender 360 hari/30 hari-bulan (BUKAN 7×12 — kalender lama dipertahankan sesuai aturan audit); posisi/lokasi belum disimpan |
-| 5 | NPC simulasi lokal | PARTIAL | relasi + kartu NPC; rutinitas/lokasi: NOT STARTED |
-| 6 | Rumah, bangun, dekorasi, interior, lemari/kulkas | NOT STARTED | panel Rumah ada (kebutuhan, makan, istirahat) tanpa interior 3D |
-| **7** | **Inventaris 5 baris, berat, tas, penalti, rusak, transfer** | **TESTED (v7.6.7)** — lihat rincian | `engine/storage.js` + 17 uji murni + 7 uji 3D |
-| 8 | Katalog bangunan & instansi | NOT STARTED (kecuali 14 bangunan lama) | |
-| 9 | Karier & bisnis | PARTIAL | sistem lama (job-market, UMKM) ada; kas bisnis terpisah/pinjaman: belum diaudit |
-| 10 | Investasi | PARTIAL | Bursa + investasi 2D lama; panel 3D hanya Bursa |
-| 11 | Pertanian/hewan | NOT STARTED | daftar 10 hewan: UNKNOWN (belum ditemukan) |
-| 12 | News/TV/pajak | NOT STARTED | |
-| 13 | Jalan/air/kendaraan | PARTIAL | 8 kendaraan ambient; 10 mobil + 10 motor, jalan/air/mancing: NOT STARTED |
-| 14 | Model low-poly/animasi/UI | PARTIAL | |
+| 1–2 | Aturan dasar, satu Core, 3D mandiri | PARTIAL | Panel 3D native per bangunan (`world3d/services.js`; 110 uji browser `world3d-services`); satu Core. Bangunan `soon` (polisi, pemadam, pemerintah) belum punya panel. |
+| 3 | Tiga wilayah, ruang kosong, konstruksi bertahap | PARTIAL | 3 wilayah + perjalanan tersimpan (TESTED: `regions` 22, `world3d-regions` 17; 20/24/24 penempatan bangunan). Konstruksi bertahap hanya untuk rumah di tanah milik (Poin 10, `housing.buildTick`); papan proyek/fondasi visual & bangunan dinamis lain: NOT STARTED. |
+| 4 | Offline pause, day-night, kalender, save | PARTIAL | Waktu jalan hanya sesi aktif; posisi/wilayah tersimpan (flag `world.position`, `world3d-persist` 3 uji). Kalender 360 hari dipertahankan (bukan 7×12; keputusan audit lama). Kecepatan usia: tidak diubah (belum dikunci). |
+| 5 | NPC simulasi lokal | PARTIAL | Siklus hidup server (`npclife` 8), kartu NPC bertingkat (`npcprofile` 9), pengetahuan (`npcknow` 13), relasi (`relation` 18). Rutinitas & lokasi NPC dari Core di 3D: NOT STARTED. |
+| 6 | Rumah, bangun, dekorasi, interior | PARTIAL | Sistem data TESTED (Poin 10, **v7.6.28: + KPR & sewakan unit**): sewa/beli/KPR/sewakan/bangun di tanah/renovasi/perabot/perawatan/PBB/pindah (`housing` 20 uji). **NOT STARTED:** interior 3D bisa dimasuki, penempatan/rotasi furnitur, lemari pakaian/kulkas sebagai objek, izin masuk rumah NPC. |
+| 7 | Inventaris 5 baris, berat, tas | TESTED (v7.6.7) | `engine/storage.js` 17 uji + 7 uji 3D. Kolom=4 = USULAN. Sisa: UI 2D grid penuh, transfer ke lemari/kulkas/kendaraan. |
+| 8 | Katalog bangunan & instansi | PARTIAL | Jenis di peta (27): rumah, sekolah, rumah sakit/klinik, taman, lapangan, warung, balai, bank, toko, terminal, gudang, UMKM, toko emas, kandang, townhouse, SPBU, ruko, kantor, hub, dealer, pasar, apartemen, tower, mall. `soon` (belum aktif): polisi, pemadam, pemerintah. Belum ada: bioskop, kampus terpisah, TK/PAUD/SMP/SMA/SMK sebagai jenjang berbeda, toko baju/sepatu/elektronik/kapal/alat pancing, parlemen/Gedung Merah Putih (butuh keputusan konten). |
+| 9 | Karier & bisnis | PARTIAL | `bizrules` 16, `career-market` 7, `business`. Kas bisnis terpisah/penarikan pemilik/utang usaha ada sebagian (`loanEligibility`); belum diaudit penuh. |
+| 10 | Investasi | PARTIAL | Bursa 3D + investasi 2D (`market` 26/23); tanah terhubung ke Hunian (tanah terkunci saat dibangun). Jual-beli emas/tanah lewat agen fisik: belum. |
+| 11 | Pertanian/hewan | PARTIAL → TESTED sebagian | Poin 7: `farm` 21 + `farm-core` 13 (musim, tanah, benih, air, pupuk, hama, panen, ternak, perikanan budidaya, stup lebah, rumah kupu-kupu). **Daftar 10 hewan: UNKNOWN** (hanya kupu-kupu & lebah terkonfirmasi) — butuh keputusan pemilik. Hewan 3D & habitat: NOT STARTED. |
+| 12 | News/TV/pajak | NOT STARTED | Tidak ada modul berita; "TV" hanya aktivitas hiburan rumah (`hiburan-rumah`), bukan feed News. Pajak: BPHTB/PBB/pajak jual (Poin 10) + pajak bisnis di `bizrules`; NPWP/lapor pajak: belum. |
+| 13 | Jalan/air/kendaraan | PARTIAL | **v7.6.28: katalog 10 mobil + 10 motor** (kelas berbeda; BBM Pertalite/Pertamax/Solar/Listrik; kondisi; asuransi; SIM/STNK) TESTED `vehicle` 21; SPBU/dealer/bengkel/terminal 3D TESTED; perjalanan setir/bus 3D. **NOT STARTED:** jalan tol/jembatan/rusak-diperbaiki, sungai/laut/kapal/memancing/nelayan, lampu lalu lintas & rute AI kendaraan, kereta. |
+| 14 | Model low-poly/animasi/UI | PARTIAL | **v7.6.30:** perbaikan motor (pengendara tidak lagi melayang, `src motors.js`), tekstur semua motor, wajah sapi (mata/telinga/tanduk/moncong/hidung/mulut), 13 hewan ukuran nyata (`animals.js`). **Karakter manusia CHIBI (v7.6.29, TESTED: `world3d-chibi` 10 tes + render visual)**: 12 peran, 5 usia, 5 ekspresi, 6 gaya rambut + hijab, 8 aksesori, pemain mengikuti profil (gender/umur). Model prosedural low-poly; model 3D kendaraan per kelas belum (20 kelas memakai model motor/mobil/bus generik) — dicatat BLOCKER aset, bukan dipalsukan. |
 
-## §7 Inventaris — rincian (dibuktikan)
-- 5 baris (CFG.rows=5). **Kolom = 4 (USULAN, belum disetujui pemilik — register V3 §20)**. Audit: sebelumnya inventaris hanya daftar tanpa slot (`S.life.inventory`).
-- Berat per satuan (kg) dari tabel `W_KIND`/`item.kg`; kapasitas dasar 10 kg (USULAN); stack 10/slot (USULAN).
-- Tas: kain (+4 slot, +5 kg), ransel (+8, +12), ransel gunung (+12, +22). Dijual: SerbaMart (tas kain), Toko Pelita (ransel, ransel gunung) lewat Order Center; dipasang dari panel Tas.
-- Penalti gerak: linear 100%→150% beban ⇒ 100%→55% kecepatan (3D: terukur di tes jarak tempuh).
-- Tas aus saat beban >100%: −(rasio−1)/0,5 × 6 poin per tick 30 menit (deterministik; RUMUS USULAN). Aus ⇒ kapasitas berat turun hingga 50%. Rusak ⇒ barang berlebih pindah ke **gudang rumah** (tanpa kehilangan; diuji).
-- Slot penuh saat membeli ⇒ barang masuk gudang rumah (tidak hilang). Ambil dari gudang bila muat.
-- 2D: baris ringkasan slot/kg di Inventori rumah. **Belum**: UI 2D penuh grid/tas/gudang; perbaikan tas (butuh transaksi uang — belum); transfer ke lemari/kulkas/kendaraan/gudang bisnis (belum ada objeknya); animasi.
-- Tidak ada tabel DB baru; `stash`/`bag` ikut di blob save (save lama kompatibel, `ensure`).
-- Server: katalog `life-catalog.cjs`/`shop-catalog.cjs` + `commerce.cjs` (grant membawa `bag`) — `node --check` lulus, **suite server tidak bisa dijalankan di sandbox**.
+## B. Dok 1 — "Master v1.2 Lengkap": matriks ID (§16) — status terhadap v7.6.28
+| ID | Status | Bukti ringkas | Sisa |
+|---|---|---|---|
+| ARC-001 | PARTIAL | Satu Core; save blob + migrasi `ensure`; flags | Idempotency server, rollback migrasi belum diaudit |
+| WRL-001..003 | TESTED | 3 wilayah, alamat terstruktur (`address` 10, `gameaddr` 9), perjalanan | Ruang hijau/lahan kosong dinilai visual: UNKNOWN |
+| ENV-001 | PARTIAL | Cuaca & musim (`worldcycle` 15), hujan memengaruhi lalu lintas; **v7.6.34:** jalan rusak/diperbaiki, utilitas listrik/air & gangguan (TESTED) | Sungai/laut, bencana, visual jalan rusak 3D: NOT STARTED |
+| NPC-001 | PARTIAL | Lihat A§5 | Rutinitas/lokasi, ambisi dinamis |
+| DIA-001 | TESTED (v7.6.33) | Chat NPC: pilihan cepat + state (`relation.cjs`) **dan pesan bebas berbasis intent** (`server/dialog-intent.cjs`, murni): sapaan, perkenalan, kabar, arah, pekerjaan, harga, pribadi, pamit + thanks/maaf/transfer/uang/ajak/belajar; topik terakhir diingat 3 jam game → pertanyaan lanjutan menjaga topik, ganti topik diakui, >3 jam = "percakapan terputus" (NPC minta diulang); NPC sibuk/tidur membalas tertunda & menyebut alasan; hal yang tak diketahui (arah, harga, maksud tak dikenali) dijawab tidak tahu, tanpa karangan; info pribadi diarahkan ke Tanya info (`npcknow`). Flag `dialog.intent` ON. Tes `dialog` 16 (detektor + HTTP nyata via shim) | Bukan NLP penuh: aturan kata kunci; NPC belum tahu peta/harga nyata (jujur menjawab tidak tahu); tanpa AI; dialog grup tidak ada |
+| ANI-001..010 | NOT STARTED/PARTIAL | Animasi dasar jalan/sapa/duduk/kendaraan di 3D; payung/berteduh di `world.js` | Registry & state machine animasi kontekstual: NOT STARTED |
+| TRF-001 | PARTIAL | Kendaraan ambient + lalu lintas berindeks (`vehicle.trafficIndex`, HUD) | Tujuan/rute AI, lampu lalu lintas, antrean, reroute: NOT STARTED |
+| LAW-001 | NOT STARTED | Polisi `soon` (flag `police.office` mati); denda tanpa SIM/STNK ada di `vehicle.js` (bukan kantor polisi) | Kantor polisi, laporan, investigasi, pengadilan |
+| BLD-001 | PARTIAL | 68 penempatan bangunan di 3 wilayah (20/24/24), sebagian besar dengan panel fungsi | Interior masuk/keluar (flag `interior.enter` mati), LOD/collider audit |
+| ADM-001..010 | PARTIAL | SIM (ujian, masa berlaku), STNK, asuransi (Poin 9); izin usaha & pajak bisnis (`bizrules`); BPHTB/notaris/PBG (Poin 10); biodata/alamat | **v7.6.31 TESTED: KTP, KK, NPWP, ijazah (legalisir) & ringkasan SIM/STNK sebagai dokumen berstatus (`engine/docs.js`, `docs` 11 + `documents-2d` 4 + Balai Desa 3D); v7.6.32 TESTED: dokumen jadi syarat (kerja non-gig: KTP; usaha: KTP+NPWP; sewa/beli rumah: KTP; SIM/STNK kendaraan: KTP) — `docs` 15 + regresi 48; save lama di-grandfather (otomatis terbit sesuai usia); NOT STARTED: izin kerja/kesehatan, foto/QR/kedaluwarsa KTP; pajak per daerah → V6/V7** |
+| ECO-001 | PARTIAL | `business`/`bizrules` alur buka usaha | 14 tahap (riset, lokasi, bangun, peralatan) belum lengkap |
+| ECO-002 | PARTIAL | Ledger `finance`, utang `S.debts` (KPR kini memakai sistem yang sama), kekayaan bersih memuat farm/kendaraan/hunian | Audit pajak penuh |
+| LOG-001 | TESTED | Poin 6 `logistics` 13 | Armada khusus, pelacakan visual |
+| UTL-001 | TESTED (v7.6.34, sisa diperbaiki v7.6.35) | `engine/utilities.js` (listrik/air: konsumsi dari luas+perabot+musim, tagihan bulanan, jatuh tempo 14 hari, denda 2%, diputus bila telat >14 hari, biaya sambung kembali, bayar tepat sesuai tagihan, gangguan/pemadaman deterministik per wilayah+cuaca dengan jam mulai–pulih) + `engine/roads.js` (kondisi jalan per wilayah, aus oleh waktu/hujan/lalu lintas, rusak <45 → lapor warga/inspeksi dinas → pekerja memperbaiki ±7 poin/hari, lajur ditutup, selesai). Dampak nyata: aksi rumah tertahan saat diputus/gangguan (listrik: hiburan/dispenser; air: mandi/toilet/bersih/tanaman), penjualan usaha turun saat pemadaman wilayahnya, risiko kecelakaan/aus kendaraan/lalu lintas naik saat jalan rusak. UI: 2D `utilities.html` (nav, peringatan dashboard) + Balai Desa 3D. Tes `utilities` 15, `utilities-2d` 6, `world3d-services` 111 | Tarif sama di semua wilayah (per daerah → V6/V7); rumah keluarga & hunian disewakan tidak ditagih; bulan pertama dihuni gratis (tanpa prorata); tagihan usaha terpisah belum ada (hanya dampak pemadaman); jalan tol/jembatan/jenis jalan lain & visual jalan rusak di 3D: NOT STARTED; air bersih/sungai/internet/telekomunikasi belum **v7.6.35:** tagihan per unit — prorata menurut hari dihuni (bukan lagi bulan pertama gratis), rumah keluarga patungan 40% (USULAN; tidak pernah diputus), unit milik/sewa kosong kena abonemen (biaya tetap), unit disewakan dibayar penyewa, **usaha ditagih listrik+air menurut sektor/karyawan (diputus = penjualan −50% listrik / −15% air)**; **jembatan per wilayah & jalan tol antarwilayah** (tol: hanya mobil, Rp900/km, waktu ×0,72, risiko ×0,6, ditutup bila kondisi <25; lapor/perbaikan sama seperti jalan). Tes `utilities` 21. Sisa: tarif per daerah (V6/V7), visual jalan rusak/kru di 3D, internet/telekomunikasi, sungai/air bersih, kereta |
+| AGR-001 | TESTED sebagian | Lihat A§11 | 10 hewan UNKNOWN |
+| PHN-001 | PARTIAL | Kontak/nomor fiktif (`contact` 7, `profile-contact` 6), chat | Katalog ponsel, aplikasi terpisah (BizChat dst.), video call: NOT STARTED (flag `phone.ecosystem` mati) |
+| MED-001 | NOT STARTED | — | Berita, rumor, kredibilitas |
+| GOV-001/RND-001/HLT-001 | NOT STARTED | Klinik ada (kebutuhan kesehatan) | Public trust, riset, kesehatan publik |
+| UI2-001 | PARTIAL | `ui-redesign` uji; 2D utuh | Audit semua layar |
+| UI3-001 | PARTIAL | HUD/panel native, tanpa redirect untuk layanan aktif | `soon` + aksi yang masih membuka alur 2D |
+| AST-001 | PARTIAL | Aset prosedural, lisensi orisinal | Manifest/pivot/LOD per aset |
+| QA-001 | PARTIAL | 38 suite node + 6 suite browser lulus | Android nyata: BELUM (tidak bisa di sandbox) |
+
+## C. Dok 1 §19 — acceptance test AT-001..020
+AT-001/002/003 TESTED (v7.6.33, `dialog` 16) · AT-004 PARTIAL (aksi Sapa opsional; tidak memaksa) · AT-005 PARTIAL (payung/berteduh) · AT-006 NOT STARTED · AT-007 PARTIAL (kendaraan ambient, bukan ber-tujuan) · AT-008/009 NOT STARTED · AT-010/011 NOT STARTED (tanpa interior) · AT-012 PARTIAL (SIM ya; KTP tidak) · AT-013 PARTIAL (`education` ijazah/kelulusan di data pendidikan) · AT-014/015 PARTIAL (`bizrules`) · AT-016 TESTED (`world3d-persist`, `foundation`) · AT-017 PARTIAL · AT-018 TESTED sebagian (posisi/transaksi/relasi) · AT-019 NOT TESTED (perangkat) · AT-020 PARTIAL (tombol `soon` diberi label).
+
+## D. Dok 3 (Big Update) — modul 01–13 + addendum; Dok 4 (v1.1 ponsel)
+01 Optimisasi NOT TESTED di HP · 02 Model PARTIAL · **03 Kendaraan 10+10: TESTED data/gameplay (v7.6.28; harga terendah Rp13 jt, v7.6.29); model 3D 20 kendaraan katalog TESTED (v7.6.30: `world3d-models` 14 — 10 motor [bebek, matic, skuter besar, sport ×3, naked, trail, listrik, touring] dengan pengendara chibi DUDUK: tangan tepat di setang, kaki tepat di pijakan; tekstur prosedural ban/pelek/jok/kilap cat); PARTIAL: kendaraan 'lainnya' (sepeda, becak, andong, delman, truk dump, mobil mewah, motor retro/cruiser/cross/racing) belum** · 04 Bangunan PARTIAL · 05 NPC/profesi PARTIAL (kurir: `logistics`) · 06 Animasi NOT STARTED registry · 07 Wilayah/alamat TESTED · 08 Jalan NOT STARTED · 09 Air/mancing/nelayan NOT STARTED · 10 Bisnis/toko PARTIAL (toko baju/kapal belum) · 11 Rumah-izin/kriminalitas NOT STARTED · 12 UI/UX PARTIAL · 13 Integrasi fitur: matriks ini.
+Addendum: interaksi universal PARTIAL (`objects` 9: kontrak objek) · inventaris TESTED · lemari/kulkas/garasi NOT STARTED (gudang rumah `stash` ada) · TV→News NOT STARTED · bangunan baru (bioskop, parlemen, sekolah per jenjang, toko) NOT STARTED/PARTIAL.
+Dok 4: ponsel/aplikasi sosial NOT STARTED (kontak NPC & nomor fiktif: TESTED).
+
+## E. Antrian sisa V3 (berurutan, menunggu persetujuan tiap butir)
+1. ~~ADM: KTP/KK/ijazah/NPWP sebagai dokumen berstatus~~ ✅ v7.6.31 (TESTED) + syarat dokumen di kerja/usaha/rumah/kendaraan ✅ v7.6.32.
+2. ~~DIA: intent sapaan/topik untuk chat + tes AT-001..003~~ ✅ v7.6.33 (TESTED).
+3. ~~Jalan (rusak/perbaikan) & utilitas listrik/air (UTL-001)~~ ✅ v7.6.34 (TESTED) + sisa v7.6.35 (prorata, keluarga/kosong/usaha, jembatan & tol; visual jalan 3D belum).
+4. Air: memancing & nelayan (mesin murni, analog `farm.js`).
+5. LAW: kantor polisi (laporan, tilang, catatan) — mengaktifkan `soon`.
+6. TRF: rute kendaraan AI + lampu lalu lintas (3D, perlu benchmark Android).
+7. Interior masuk/keluar + lemari/kulkas fungsional (3D; terbesar).
+8. MED: berita + TV memakai feed yang sama.
+9. PHN: ponsel & aplikasi.
+**Keputusan pemilik 29–30 Nov 2026 (sudah diterapkan):** (1) harga kendaraan bertingkat menurut jenis, termurah Rp13.000.000 (motor bebek) — TESTED; (2) 10 hewan = kucing, anjing, sapi, kambing, domba, babi, kupu-kupu, lebah, ayam, bebek (+ ikan lele/nila/udang tetap kelompok perikanan) — TESTED (`farm` 22 tes); kucing/anjing = peliharaan (beri mood bila diberi makan, tak dijual/dipotong), babi = ternak daging; (3) SELURUH karakter bergaya chibi (V7 §07/§25) — TESTED; (4) mata uang ganda BizSim Coin (B) & BizSim Kertas (BK) = bagian V5 (dok 8–10), belum dikerjakan; harga tetap Rupiah game. (5) Gambar sheet referensi (gedung, perumahan, jalan, sungai/laut, kendaraan, tas, interior, UI 3D) = acuan ASET 3D; model kendaraan/gedung per jenis = butir berikutnya.
+Angka USULAN yang masih menunggu pemilik: tarif KPR 9%/DP 20%, kolom inventaris 4, kurs & pecahan B/BK (V5).

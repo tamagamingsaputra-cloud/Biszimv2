@@ -281,7 +281,7 @@ export const BRANDS = {
 };
 export const COLLAB_NAMES = ['Raka Main', 'Dinda Belajar', 'Bang Teknik', 'Lala Lucu', 'Mas Kuliner', 'Kak Fit', 'Nara Nada', 'Si Petualang', 'Ayu Glow', 'Pak Bisnis', 'Tara Gaming', 'Duo Ngakak', 'Rumah Resep', 'Jejak Kaki', 'Kode Kopi'];
 export const CHAT_LINES = {
-  any: ['halo kak', 'baru join', 'mantap', 'lanjut kak', 'salam dari Pacitan', 'keren', 'wkwk', 'setuju', 'boleh request?', 'suara aman', 'gas terus', 'semangat kak', 'jam berapa live lagi?', 'pertama kali nonton', 'ini live ke berapa?'],
+  any: ['halo kak', 'baru join', 'mantap', 'lanjut kak', 'salam dari Tanjung Asri', 'keren', 'wkwk', 'setuju', 'boleh request?', 'suara aman', 'gas terus', 'semangat kak', 'jam berapa live lagi?', 'pertama kali nonton', 'ini live ke berapa?'],
   lag: ['putus-putus kak', 'buffering', 'suara delay'],
   goal: ['dikit lagi targetnya', 'ayo bantu', 'semoga tembus'],
   tantangan: ['ayo bisa', 'seru', 'coba lagi'],

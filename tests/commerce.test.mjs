@@ -16,7 +16,7 @@ const D = 1000, V = 'shop-a';
 const checkout = (v, c, o) => call(v, 'POST', '/api/shop/checkout', { idem: idem(), clock: c, ...o });
 
 await t('persiapan: profil, save, belum ada pesanan (tanpa data contoh)', async () => {
-  assert.ok((await call(V, 'POST', '/api/profile', { name: 'Uji Belanja', birthDate: '2019-09-01', family: 'menengah', city: 'Pacitan', gameDay: 0 })).ok);
+  assert.ok((await call(V, 'POST', '/api/profile', { name: 'Uji Belanja', birthDate: '2019-09-01', family: 'menengah', city: 'Tanjung Asri', gameDay: 0 })).ok);
   assert.ok((await call(V, 'PUT', '/api/game', { game: game(D, 12, 500_000) })).ok);
   const cat = await call(V, 'GET', '/api/shop/catalog' + q(clk(D, 12))); assert.ok(cat.ok); assert.ok(cat.products.length >= 30);
   const o = await call(V, 'GET', '/api/shop/orders' + q(clk(D, 12))); assert.equal(o.orders.length, 0);
@@ -98,7 +98,7 @@ await t('ringkasan dan notifikasi dari status nyata', async () => {
   const nf = await call(V, 'GET', '/api/shop/notifs' + q(clk(D + 1, 10))); assert.ok(nf.notifs.length >= 3);
 });
 await t('isolasi: pemain lain tidak melihat pesanan', async () => {
-  const W = 'shop-b'; assert.ok((await call(W, 'POST', '/api/profile', { name: 'Lain', birthDate: '2019-09-01', family: 'menengah', city: 'Pacitan', gameDay: 0 })).ok);
+  const W = 'shop-b'; assert.ok((await call(W, 'POST', '/api/profile', { name: 'Lain', birthDate: '2019-09-01', family: 'menengah', city: 'Tanjung Asri', gameDay: 0 })).ok);
   await call(W, 'PUT', '/api/game', { game: game(D, 12, 100_000) });
   assert.equal((await call(W, 'GET', '/api/shop/orders' + q(clk(D, 12)))).orders.length, 0);
   assert.equal((await call(W, 'GET', '/api/shop/order/' + ord1.id + q(clk(D, 12)))).status, 404);

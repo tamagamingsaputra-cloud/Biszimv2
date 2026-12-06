@@ -5,8 +5,8 @@ import * as CT from '../engine/contact.js';
 import { FAITHS } from '../engine/publicplaces.js';
 
 export const CITIES = [
-  ['Pacitan', 'Jawa Timur'], ['Malang', 'Jawa Timur'], ['Surabaya', 'Jawa Timur'], ['Sleman', 'DI Yogyakarta'],
-  ['Yogyakarta', 'DI Yogyakarta'], ['Semarang', 'Jawa Tengah'], ['Bandung', 'Jawa Barat'], ['Jakarta Selatan', 'DKI Jakarta'],
+  ['Tanjung Asri', 'Pesisir Timur'], ['Arunika', 'Pesisir Timur'], ['Bandar Nusa', 'Pesisir Timur'], ['Sidomulyo', 'Tanah Lestari'],
+  ['Mahardika', 'Tanah Lestari'], ['Pelita Raya', 'Pusat Nusa'], ['Giri Kencana', 'Giri Barat'], ['Adiwangsa', 'Ibu Kota Karsa'],
 ];
 export const ASPIRATIONS = ['Belum ditentukan', 'Wirausaha', 'Guru', 'Dokter', 'Programmer', 'Akuntan', 'Mekanik', 'Kreator konten', 'Petani modern'];
 // Rentang usia 6–7 tahun pada hari ke-1 kalender hidup (5 Januari 2026).
@@ -46,8 +46,8 @@ export function createCharacter(st, { cancellable = false, seed = 20260105, repl
         <label class="field"><span>Nama panggilan</span><input class="input" name="nickname" maxlength="20" autocomplete="off" placeholder="mis. Sari"></label>
         <fieldset class="field"><legend>Jenis kelamin</legend><div class="seg" role="radiogroup"><label><input type="radio" name="gender" value="L" checked> Laki-laki</label><label><input type="radio" name="gender" value="P"> Perempuan</label></div></fieldset>
         <label class="field"><span>Tanggal lahir</span><input class="input" type="date" name="birthDate" required min="${MIN_BIRTH}" max="${MAX_BIRTH}" value="2019-07-14"><small class="subtle" data-age></small></label>
-        <label class="field"><span>Tempat lahir</span><input class="input" name="birthPlace" maxlength="40" value="Pacitan"></label>
-        <label class="field"><span>Kota domisili</span><select class="input" name="city">${CITIES.map(([c, p]) => `<option value="${c}" data-prov="${p}">${c} — ${p}</option>`).join('')}</select><small class="subtle">Sekolah di kota lain memakai biaya transportasi 2×.</small></label>
+        <label class="field"><span>Tempat lahir</span><select class="input" name="birthPlace">${CITIES.map(([c]) => `<option ${c === 'Tanjung Asri' ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+        <label class="field"><span>Kota domisili</span><select class="input" name="city">${CITIES.map(([c, p]) => `<option value="${c}" data-prov="${p}">${c} — ${p}</option>`).join('')}</select><small class="subtle">Sekolah SD–SMK hanya bisa di wilayahmu (kota lain satu wilayah: transportasi 1,5×); kuliah di luar wilayah memakai kos + transportasi 2×.</small></label>
         <label class="field"><span>Nama wali</span><input class="input" name="guardian" maxlength="40" placeholder="mis. Ibu Rahma"></label>
         <label class="field"><span>Cita-cita (bisa diubah nanti)</span><select class="input" name="aspiration">${ASPIRATIONS.map(a => `<option>${a}</option>`).join('')}</select></label>
         <label class="field"><span>Seed simulasi</span><input class="input" name="seed" inputmode="numeric" value="${seed}"><small class="subtle">Seed yang sama menghasilkan pasar & bank soal yang sama (reproducible).</small></label>${identityFields({ phone: CT.phoneFor(seed, 'player') })}
@@ -105,7 +105,7 @@ export function editProfile(P, { gameDay = 0, contact = {}, religion = '' } = {}
         <label class="field"><span>Nama panggilan</span><input class="input" name="nickname" maxlength="20" value="${esc(P.nickname || '')}"></label>
         <fieldset class="field"><legend>Jenis kelamin</legend><div class="seg" role="radiogroup"><label><input type="radio" name="gender" value="L" ${P.gender !== 'P' ? 'checked' : ''}> Laki-laki</label><label><input type="radio" name="gender" value="P" ${P.gender === 'P' ? 'checked' : ''}> Perempuan</label></div></fieldset>
         <label class="field"><span>Tanggal lahir</span><input class="input" type="date" name="birthDate" min="${MIN_BIRTH}" max="${MAX_BIRTH}" value="${esc(P.birthDate || '')}"><small class="subtle">Rentang skenario: usia 6–7 tahun di hari ke-1. Umur & batas usia aktivitas dihitung ulang.</small></label>
-        <label class="field"><span>Tempat lahir</span><input class="input" name="birthPlace" maxlength="40" value="${esc(P.birthPlace || '')}"></label>
+        <label class="field"><span>Tempat lahir</span><select class="input" name="birthPlace">${(CITIES.some(c => c[0] === P.birthPlace) ? CITIES : [[P.birthPlace || P.city], ...CITIES]).map(([c]) => `<option ${c === (P.birthPlace || P.city) ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
         <label class="field"><span>Kota domisili</span><select class="input" name="city">${cityOpts.map(([c, p]) => `<option value="${esc(c)}" data-prov="${esc(p)}" ${sel(c, P.city)}>${esc(c)}${p ? ' — ' + esc(p) : ''}</option>`).join('')}</select><small class="subtle">Berlaku untuk biaya transportasi tagihan berikutnya; tagihan yang sudah terbit tidak berubah.</small></label>
         <label class="field"><span>Nama wali</span><input class="input" name="guardian" maxlength="40" value="${esc(P.guardian || '')}"></label>
         <label class="field span2"><span>Cita-cita</span><select class="input" name="aspiration">${aspOpts.map(a => `<option ${sel(a, P.aspiration || 'Belum ditentukan')}>${esc(a)}</option>`).join('')}</select></label>${identityFields({ phone: P.phone || contact.phone, email: P.email || contact.email, religion: P.religion !== undefined ? P.religion : religion })}

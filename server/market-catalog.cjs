@@ -31,10 +31,10 @@ const SUBCAT = {}; for (const c of CATEGORIES) for (const [id, label] of c.subs)
 const T = [];
 const A = (sub, name, brand, price, g, dim, o = {}) => T.push({ sub, name, brand, price, g, dim, o });
 // Elektronik
-A('ponsel', 'Ponsel Nova X5 128 GB', 'Novatek', 2350000, 190, '16×7.5×0.8', { v: [['Hitam', 0], ['Biru', 0], ['256 GB', 450000]], q: 4, origin: 'Jakarta Selatan' });
+A('ponsel', 'Ponsel Nova X5 128 GB', 'Novatek', 2350000, 190, '16×7.5×0.8', { v: [['Hitam', 0], ['Biru', 0], ['256 GB', 450000]], q: 4, origin: 'Adiwangsa' });
 A('ponsel', 'Ponsel Lite A2 64 GB', 'Novatek', 1150000, 185, '16×7.4×0.9', { v: [['Abu', 0], ['Hijau', 0]], q: 3 });
 A('ponsel', 'Tablet Belajar 10 inci', 'Pintar', 1890000, 480, '24×16×0.8', { v: [['Wi-Fi', 0], ['Wi-Fi + 4G', 350000]], q: 4 });
-A('komputer', 'Laptop Kerja 14 inci i5', 'Komputindo', 7450000, 1500, '32×22×1.8', { v: [['8/256 GB', 0], ['16/512 GB', 1800000]], q: 4, origin: 'Surabaya' });
+A('komputer', 'Laptop Kerja 14 inci i5', 'Komputindo', 7450000, 1500, '32×22×1.8', { v: [['8/256 GB', 0], ['16/512 GB', 1800000]], q: 4, origin: 'Bandar Nusa' });
 A('komputer', 'Laptop Pelajar 11 inci', 'Komputindo', 3650000, 1100, '28×19×2', { q: 3 });
 A('komputer', 'Mouse nirkabel + keyboard', 'Klikku', 189000, 520, '40×15×4', { q: 3 });
 A('audio', 'Earbud nirkabel', 'Suaraku', 249000, 60, '6×6×3', { v: [['Putih', 0], ['Hitam', 0]], q: 3 });
@@ -51,27 +51,27 @@ A('sepatu', 'Sepatu sneakers kasual', 'Langkah', 329000, 820, '32×21×12', { v:
 A('sepatu', 'Tas ransel harian', 'Langkah', 219000, 700, '42×30×16', { q: 4 });
 A('sepatu', 'Sandal jepit karet', 'Langkah', 45000, 300, '28×11×4', { v: [['39', 0], ['41', 0], ['43', 0]], q: 3 });
 // Makanan & minuman (konsumsi → inventori)
-A('instan', 'Mie instan goreng (karton 40)', 'Mie Kuyup', 105000, 3200, '40×30×22', { use: 'stock', fx: { hunger: 30, thirst: -5 }, min: 15, health: -0.5, unitQty: 40, kind: 'mie-dus-mp', q: 3, origin: 'Surabaya' });
+A('instan', 'Mie instan goreng (karton 40)', 'Mie Kuyup', 105000, 3200, '40×30×22', { use: 'stock', fx: { hunger: 30, thirst: -5 }, min: 15, health: -0.5, unitQty: 40, kind: 'mie-dus-mp', q: 3, origin: 'Bandar Nusa' });
 A('instan', 'Bubur instan sachet (10)', 'Bubur Sehat', 38000, 450, '24×16×8', { use: 'stock', fx: { hunger: 28, mood: 2 }, min: 10, unitQty: 10, kind: 'bubur-mp' });
 A('instan', 'Nasi kaleng lauk ayam', 'Siap Santap', 24000, 280, '12×9×9', { use: 'stock', fx: { hunger: 34 }, min: 8, kind: 'nasikaleng-mp' });
 A('minuman', 'Air mineral 600 ml (karton 24)', 'Tirta', 62000, 14400, '38×26×20', { use: 'stock', fx: { thirst: 26 }, min: 2, unitQty: 24, kind: 'air-mp', q: 4 });
-A('minuman', 'Kopi bubuk sachet (20)', 'Kopi Dusun', 52000, 500, '24×14×8', { use: 'stock', fx: { energy: 6, mood: 3, thirst: 5 }, min: 5, unitQty: 20, kind: 'kopi-mp', origin: 'Malang' });
+A('minuman', 'Kopi bubuk sachet (20)', 'Kopi Dusun', 52000, 500, '24×14×8', { use: 'stock', fx: { energy: 6, mood: 3, thirst: 5 }, min: 5, unitQty: 20, kind: 'kopi-mp', origin: 'Arunika' });
 A('minuman', 'Susu UHT 1 liter (karton 12)', 'Susu Segar', 176000, 12500, '30×24×20', { use: 'stock', fx: { thirst: 20, hunger: 12, mood: 2 }, min: 4, unitQty: 12, kind: 'susu-mp' });
 A('camilan', 'Keripik kentang (paket 6)', 'Renyah', 54000, 480, '30×20×14', { use: 'stock', fx: { hunger: 12, mood: 4 }, health: -0.2, min: 4, unitQty: 6, kind: 'keripik-mp' });
 A('camilan', 'Cokelat batang (paket 8)', 'Manis Sejati', 88000, 640, '26×18×6', { use: 'stock', fx: { mood: 9, hunger: 6 }, health: -0.2, min: 3, unitQty: 8, kind: 'cokelat-mp' });
-A('camilan', 'Kacang panggang (toples)', 'Gurih Kita', 39000, 400, '12×12×18', { use: 'stock', fx: { hunger: 14, mood: 3 }, min: 4, kind: 'kacang-mp', origin: 'Yogyakarta' });
+A('camilan', 'Kacang panggang (toples)', 'Gurih Kita', 39000, 400, '12×12×18', { use: 'stock', fx: { hunger: 14, mood: 3 }, min: 4, kind: 'kacang-mp', origin: 'Mahardika' });
 // Peralatan rumah (kasur/kipas = peralatan lama yang membuka bonus kebutuhan)
-A('tidur', 'Kasur busa 160×200', 'Lelap', 1450000, 18000, '200×160×20', { legacy: 'kasur', q: 4, origin: 'Surabaya' });
+A('tidur', 'Kasur busa 160×200', 'Lelap', 1450000, 18000, '200×160×20', { legacy: 'kasur', q: 4, origin: 'Bandar Nusa' });
 A('tidur', 'Bantal & guling set', 'Lelap', 135000, 1800, '60×40×25', { q: 3 });
-A('tidur', 'Lemari pakaian 2 pintu', 'Kayu Jati Mini', 1290000, 32000, '90×50×180', { q: 4, origin: 'Semarang' });
+A('tidur', 'Lemari pakaian 2 pintu', 'Kayu Jati Mini', 1290000, 32000, '90×50×180', { q: 4, origin: 'Pelita Raya' });
 A('dapur', 'Panci set stainless (3 pcs)', 'Dapurku', 249000, 2500, '30×30×18', { q: 4 });
 A('dapur', 'Rice cooker 1,8 liter', 'Masak Cepat', 389000, 3100, '30×30×27', { q: 4 });
-A('dapur', 'Botol minum 1 L', 'Tirta', 55000, 300, '8×8×27', { legacy: 'botol', q: 4, origin: 'Jakarta Selatan' });
-A('listrik', 'Kipas angin berdiri', 'Sejuk', 245000, 4200, '40×40×120', { legacy: 'kipas', q: 3, origin: 'Semarang' });
-A('listrik', 'Paket sabun & sampo (10× mandi)', 'Bersih Harian', 21000, 900, '20×12×8', { legacy: 'sabun-online', origin: 'Malang' });
+A('dapur', 'Botol minum 1 L', 'Tirta', 55000, 300, '8×8×27', { legacy: 'botol', q: 4, origin: 'Adiwangsa' });
+A('listrik', 'Kipas angin berdiri', 'Sejuk', 245000, 4200, '40×40×120', { legacy: 'kipas', q: 3, origin: 'Pelita Raya' });
+A('listrik', 'Paket sabun & sampo (10× mandi)', 'Bersih Harian', 21000, 900, '20×12×8', { legacy: 'sabun-online', origin: 'Arunika' });
 A('listrik', 'Lampu LED 12 W (4 pcs)', 'Terang', 72000, 380, '20×14×12', { q: 3 });
 // Kendaraan
-A('sepeda', 'Sepeda kota 26 inci', 'Gowes', 1250000, 14500, '170×60×105', { legacy: 'sepeda', q: 4, origin: 'Bandung' });
+A('sepeda', 'Sepeda kota 26 inci', 'Gowes', 1250000, 14500, '170×60×105', { legacy: 'sepeda', q: 4, origin: 'Giri Kencana' });
 A('sepeda', 'Helm sepeda dewasa', 'Gowes', 175000, 350, '28×22×15', { v: [['M', 0], ['L', 0]] });
 A('sepeda', 'Gembok sepeda kombinasi', 'Aman', 69000, 400, '30×6×6');
 A('motor', 'Helm full face', 'Lindung', 389000, 1400, '32×26×26', { v: [['M', 0], ['L', 0], ['XL', 0]], q: 4 });
@@ -83,7 +83,7 @@ A('rawat', 'Cairan pembersih kendaraan', 'Kilap', 39000, 700, '10×10×24');
 // Kesehatan (konsumsi)
 A('vitamin', 'Vitamin C 500 mg (60 tablet)', 'Sehat Selalu', 68000, 120, '8×8×12', { use: 'stock', fx: { health: 4, energy: 3 }, min: 3, unitQty: 10, kind: 'vitc-mp' });
 A('vitamin', 'Multivitamin harian (30)', 'Sehat Selalu', 96000, 150, '8×8×12', { use: 'stock', fx: { health: 5, energy: 4 }, min: 3, unitQty: 10, kind: 'multi-mp' });
-A('vitamin', 'Madu murni 250 ml', 'Lebah Nusantara', 74000, 450, '7×7×14', { use: 'stock', fx: { energy: 6, health: 2, mood: 2 }, min: 3, kind: 'madu-mp', origin: 'Pacitan' });
+A('vitamin', 'Madu murni 250 ml', 'Lebah Nusantara', 74000, 450, '7×7×14', { use: 'stock', fx: { energy: 6, health: 2, mood: 2 }, min: 3, kind: 'madu-mp', origin: 'Tanjung Asri' });
 A('obat', 'Obat flu & batuk (strip)', 'Apotek Waras', 22000, 40, '10×5×1', { use: 'stock', fx: { health: 5, stress: -2 }, min: 3, kind: 'flu-mp', age: 12 });
 A('obat', 'Obat sakit kepala (strip)', 'Apotek Waras', 18000, 35, '10×5×1', { use: 'stock', fx: { health: 6, stress: -4 }, min: 5, kind: 'pusing-mp', age: 12 });
 A('obat', 'Plester luka (isi 50)', 'Apotek Waras', 24000, 120, '12×8×4');
@@ -103,17 +103,17 @@ A('rambut', 'Sisir & ikat rambut set', 'Mahkota', 29000, 150, '20×8×3');
 // Pendidikan
 A('buku', 'Buku latihan matematika SD', 'Cerdas', 45000, 400, '26×19×1', { q: 4 });
 A('buku', 'Kamus Bahasa Indonesia', 'Cerdas', 85000, 900, '24×17×4', { q: 4 });
-A('buku', 'Novel remaja populer', 'Pustaka Muda', 75000, 350, '21×14×3', { origin: 'Yogyakarta' });
+A('buku', 'Novel remaja populer', 'Pustaka Muda', 75000, 350, '21×14×3', { origin: 'Mahardika' });
 A('atk', 'Buku tulis (10 buah)', 'Cerdas', 25000, 700, '24×18×6');
 A('atk', 'Pulpen gel (12 pcs)', 'Tulis Kita', 36000, 160, '16×8×3');
 A('atk', 'Kotak pensil + alat gambar', 'Tulis Kita', 54000, 380, '22×10×6');
-A('sekolah', 'Tas sekolah ransel', 'Cerdas', 180000, 800, '42×30×16', { v: [['Biru', 0], ['Merah', 0]], q: 4, origin: 'Bandung' });
+A('sekolah', 'Tas sekolah ransel', 'Cerdas', 180000, 800, '42×30×16', { v: [['Biru', 0], ['Merah', 0]], q: 4, origin: 'Giri Kencana' });
 A('sekolah', 'Sepatu sekolah hitam', 'Cerdas', 165000, 700, '30×20×11', { v: [['35', 0], ['37', 0], ['39', 0]] });
 A('sekolah', 'Botol minum anak', 'Cerdas', 42000, 250, '7×7×22');
 // Olahraga
 A('pakaian', 'Kaos olahraga dry-fit', 'Lari Cepat', 109000, 200, '28×20×3', { v: [['M', 0], ['L', 0]] });
 A('pakaian', 'Celana training', 'Lari Cepat', 139000, 330, '30×22×4', { v: [['M', 0], ['L', 0]] });
-A('pakaian', 'Sepatu lari', 'Lari Cepat', 320000, 700, '32×21×12', { v: [['40', 0], ['42', 0], ['44', 0]], q: 4, origin: 'Jakarta Selatan' });
+A('pakaian', 'Sepatu lari', 'Lari Cepat', 320000, 700, '32×21×12', { v: [['40', 0], ['42', 0], ['44', 0]], q: 4, origin: 'Adiwangsa' });
 A('fitness', 'Matras yoga 6 mm', 'Bugar', 99000, 900, '61×61×6', { q: 3 });
 A('fitness', 'Dumbbell set 10 kg', 'Bugar', 259000, 10500, '40×20×15', { q: 4 });
 A('fitness', 'Tali skipping', 'Bugar', 35000, 180, '20×10×4');
@@ -121,11 +121,11 @@ A('outdoor', 'Tenda kemah 2 orang', 'Rimba', 689000, 3200, '60×20×20', { q: 4 
 A('outdoor', 'Senter LED isi ulang', 'Rimba', 89000, 250, '16×5×5');
 A('outdoor', 'Matras camping', 'Rimba', 129000, 700, '55×15×15');
 // Pertanian
-A('bibit', 'Benih cabai rawit (sachet)', 'Tani Makmur', 18000, 15, '10×7×0.5', { origin: 'Malang' });
-A('bibit', 'Bibit jeruk okulasi', 'Tani Makmur', 65000, 2500, '30×30×70', { origin: 'Malang' });
-A('bibit', 'Benih padi unggul 5 kg', 'Tani Makmur', 98000, 5000, '40×30×10', { origin: 'Malang' });
+A('bibit', 'Benih cabai rawit (sachet)', 'Tani Makmur', 18000, 15, '10×7×0.5', { origin: 'Arunika' });
+A('bibit', 'Bibit jeruk okulasi', 'Tani Makmur', 65000, 2500, '30×30×70', { origin: 'Arunika' });
+A('bibit', 'Benih padi unggul 5 kg', 'Tani Makmur', 98000, 5000, '40×30×10', { origin: 'Arunika' });
 A('pupuk', 'Pupuk NPK 5 kg', 'Subur', 74000, 5000, '40×25×10');
-A('pupuk', 'Pupuk kompos organik 10 kg', 'Subur', 52000, 10000, '50×35×12', { origin: 'Pacitan' });
+A('pupuk', 'Pupuk kompos organik 10 kg', 'Subur', 52000, 10000, '50×35×12', { origin: 'Tanjung Asri' });
 A('pupuk', 'Pestisida nabati 500 ml', 'Subur', 46000, 600, '8×8×22');
 A('alattani', 'Cangkul baja', 'Tani Kokoh', 89000, 2100, '120×16×6');
 A('alattani', 'Sprayer punggung 16 L', 'Tani Kokoh', 245000, 3200, '45×22×50');
@@ -136,7 +136,7 @@ A('tangan', 'Bor listrik 500 W', 'Kokoh Tools', 349000, 1600, '30×25×8', { q: 
 A('tangan', 'Meteran 5 m (3 pcs)', 'Kokoh Tools', 48000, 450, '14×10×6');
 A('kantor', 'Printer inkjet multifungsi', 'Cetakin', 1350000, 5500, '45×38×20', { q: 4 });
 A('kantor', 'Kertas A4 80 gsm (5 rim)', 'Cetakin', 215000, 12500, '31×22×28');
-A('kantor', 'Kursi kerja ergonomis', 'Duduk Nyaman', 749000, 9500, '60×60×100', { q: 4, origin: 'Semarang' });
+A('kantor', 'Kursi kerja ergonomis', 'Duduk Nyaman', 749000, 9500, '60×60×100', { q: 4, origin: 'Pelita Raya' });
 A('k3', 'Helm proyek', 'Aman Kerja', 58000, 400, '28×22×15');
 A('k3', 'Sepatu safety', 'Aman Kerja', 289000, 1400, '32×22×14', { v: [['40', 0], ['42', 0], ['44', 0]] });
 A('k3', 'Sarung tangan kerja (6 pasang)', 'Aman Kerja', 54000, 480, '24×14×8');
@@ -202,7 +202,7 @@ const SELLER_NAMES = {
 };
 const SELLERS = [];
 for (const m of MARKETS) SELLER_NAMES[m.id].forEach((name, i) => {
-  const pool = m.local ? ['Pacitan', 'Malang', 'Sleman', 'Yogyakarta', 'Semarang'] : CITIES;
+  const pool = m.local ? ['Tanjung Asri', 'Arunika', 'Sidomulyo', 'Mahardika', 'Pelita Raya'] : CITIES;
   SELLERS.push({ id: `${m.id}-s${i + 1}`, market: m.id, name, city: pickH(pool, m.id, i, 'city'), rating: Math.round((3.9 + hf(m.id, i, 'sr') * 1.0 * (0.6 + m.sellerQuality * 0.4)) * 10) / 10, official: m.id === 'lazamall', since: 20 + Math.floor(hf(m.id, i, 'since') * 300) });
 });
 

@@ -6,6 +6,8 @@ const crypto = require('crypto');
 const M = require('./market-catalog.cjs');
 const SHOP = require('./shop-catalog.cjs');
 const ECON = require('./mp-economy.cjs');
+const GC = require('./gamecities.cjs');
+const GA = require('./gameaddr.cjs');
 const { hf } = M;
 
 const DAY = 86400, WARM = 14, DOM = 20;
@@ -55,13 +57,13 @@ module.exports = function mountSeller(app, H, F, CM) {
   const gameOf = p => p.game || {};
 
   // ————————————————————————— validasi toko & produk —————————————————————————
-  function validShop(b, { partial = false } = {}) {
+  function validShop(b, { partial = false, city0 = '' } = {}) {
     const out = {}; const name = str(b.name, 40), descr = str(b.descr, 300), address = str(b.address, 120);
     if (!partial || b.name !== undefined) { if (name.length < 3) return { error: 'Nama toko minimal 3 karakter.' }; out.name = name; }
     if (!partial || b.descr !== undefined) out.descr = descr;
     if (!partial || b.cat !== undefined) { if (!M.CATEGORIES.some(c => c.id === b.cat)) return { error: 'Pilih kategori toko.' }; out.cat = b.cat; }
     if (!partial || b.city !== undefined) { if (!M.CITIES.includes(b.city)) return { error: 'Pilih kota lokasi toko.' }; out.city = b.city; }
-    if (!partial || b.address !== undefined) { if (address.length < 5) return { error: 'Alamat toko minimal 5 karakter.' }; out.address = address; }
+    if (!partial || b.address !== undefined) { const ae = GA.checkAddress(b.city !== undefined ? b.city : city0, address); if (ae) return { error: ae }; out.address = address; }
     if (b.logo !== undefined) { const l = img(b.logo); if (l === null) return { error: 'Logo harus PNG/JPEG/WebP dan maksimal ±130 KB.' }; out.logo = l; }
     return { out };
   }
@@ -225,11 +227,11 @@ module.exports = function mountSeller(app, H, F, CM) {
     const fin = finView(p, clk.abs);
     res.json({ ok: true, shop: shop ? shopOut(shop) : null, canOpen: ageOk(p, clk), minAge: 17, categories: M.CATEGORIES, cities: M.CITIES, commission: COMMISSION, couriers: M.COURIERS.map(c => ({ id: c.id, name: c.name })), accounts: (fin.accounts || []).filter(a => ['bank', 'wallet'].includes(a.kind) && a.status === 'aktif').map(a => ({ id: a.id, label: nameOf(a), kind: a.kind })), markets: M.MARKETS.map(m => ({ id: m.id, name: m.name, color: m.color, commission: COMMISSION[m.id] })) });
   }, { shop: false }));
-  const shopOut = s => ({ id: s.id, name: s.name, logo: s.logo || null, descr: s.descr, cat: s.cat, city: s.city, address: s.address, payout: s.payout, rep: Math.round(s.rep), rating: s.rating_n ? Math.round(s.rating * 10) / 10 : null, ratingN: s.rating_n, createdDay: s.created_day, status: s.status });
+  const shopOut = s => ({ id: s.id, name: s.name, logo: s.logo || null, descr: s.descr, cat: s.cat, city: GC.canonCity(s.city), address: s.address, legacyAddress: !GA.isGameAddress(GC.canonCity(s.city), s.address), payout: s.payout, rep: Math.round(s.rep), rating: s.rating_n ? Math.round(s.rating * 10) / 10 : null, ratingN: s.rating_n, createdDay: s.created_day, status: s.status });
   app.post('/api/sell/shop', guard((req, res) => {
     try { const p = need(req, res); if (!p) return; const clk = clkOf(req, p); if (clk.error) return fail(res, clk.error); const v = p.visitor, b = req.body || {}, ex = shopOf(v);
       if (!ageOk(p, clk)) return fail(res, 'Pembuka toko minimal berusia 17 tahun.');
-      const r = validShop(b, { partial: !!ex }); if (r.error) return fail(res, r.error);
+      const r = validShop(b, { partial: !!ex, city0: ex ? GC.canonCity(ex.city) : '' }); if (r.error) return fail(res, r.error);
       let payout = ex ? ex.payout : 'cash'; if (b.payout !== undefined) { if (b.payout === 'cash') payout = 'cash'; else { const a = acct(v, b.payout); if (!a || !['bank', 'wallet'].includes(a.kind) || a.status !== 'aktif') return fail(res, 'Rekening pencairan tidak valid.'); payout = a.id; } }
       if (!ex) { const o = r.out; db.prepare('INSERT INTO sl_shops (visitor, id, name, logo, descr, cat, city, address, payout, created_day, created_abs, last_tick) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(v, rid('shop'), o.name, o.logo || '', o.descr || '', o.cat, o.city, o.address, payout, clk.day, clk.abs, clk.day); }
       else { const o = { ...r.out, payout }; const ks = Object.keys(o); if (ks.length) db.prepare(`UPDATE sl_shops SET ${ks.map(k => k + '=?').join(',')} WHERE visitor=?`).run(...ks.map(k => o[k]), v); }

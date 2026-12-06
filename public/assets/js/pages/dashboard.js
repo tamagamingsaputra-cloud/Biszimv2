@@ -148,6 +148,10 @@ function nextSteps() {
       items.push({ tone: 'info', t: 'Cari pekerjaan tetap', d: `${eligible} lowongan sudah sesuai syaratmu. Peluang diterima ditampilkan sebagai estimasi, bukan jaminan.`, a: `<a class="btn sm" href="career.html">Buka Career & Jobs</a>` });
     }
   }
+  { const ha = E.housingAlerts(); if (ha.length) items.push({ tone: ha.some(x => x.kind === 'tunggak') ? 'warn' : 'info', t: `Hunian: ${ha.length} perhatian`, d: ha.slice(0, 3).map(x => x.text).join(' · '), a: `<a class="btn sm" href="housing.html">Buka Hunian</a>` }); }
+  { const ua = E.utilAlerts(); if (ua.length) items.push({ tone: ua.some(x => x.kind === 'putus' || x.kind === 'tagihan') ? 'warn' : 'info', t: `Utilitas & jalan: ${ua.length} perhatian`, d: ua.slice(0, 3).map(x => x.text).join(' · '), a: `<a class="btn sm" href="utilities.html">Buka Utilitas & Jalan</a>` }); }
+  { const va = E.vehicleAlerts(); if (va.length) items.push({ tone: va.some(x => x.kind === 'stnk' || x.kind === 'bbm') ? 'warn' : 'info', t: `Kendaraan: ${va.length} perhatian`, d: va.slice(0, 3).map(x => x.text).join(' · '), a: `<a class="btn sm" href="vehicle.html">Buka Kendaraan</a>` }); }
+  { const fa = E.farmAlerts(); if (fa.length) items.push({ tone: fa.some(x => x.kind === 'sakit' || x.kind === 'pakan') ? 'warn' : 'info', t: `Tani & ternak: ${fa.length} perhatian`, d: fa.slice(0, 3).map(x => x.text).join(' · '), a: `<a class="btn sm" href="farm.html">Buka Tani & Ternak</a>` }); }
   for (const b of S.businesses.filter(b => b.status === 'buka')) {
     const cat = E.catalogById(b.typeId), h = b.history.slice(-3);
     if (cat.stockBased && h.length) {

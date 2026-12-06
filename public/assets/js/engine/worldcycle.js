@@ -38,7 +38,7 @@ export const expectedDemandFactor = sector => { const t = RAIN_DEMAND[sector]; i
 /** Hujan lebat menunda kiriman pemasok satu hari (logistik). */
 export const supplyDelay = plan => plan?.kind === 'hujan-lebat' ? 1 : 0;
 /** Biaya kebutuhan karena kehujanan saat perjalanan harian (jalan/sepeda/menunggu bus); ojek & lainnya tertutup. null = tidak ada. */
-export const COMMUTE_RAIN = Object.freeze({ jalan: { energy: -2, hygiene: -5, mood: -3 }, sepeda: { energy: -3, hygiene: -6, mood: -3 }, bus: { hygiene: -2, mood: -1 } });
+export const COMMUTE_RAIN = Object.freeze({ jalan: { energy: -2, hygiene: -5, mood: -3 }, sepeda: { energy: -3, hygiene: -6, mood: -3 }, motor: { energy: -3, hygiene: -5, mood: -4 }, bus: { hygiene: -2, mood: -1 } });
 export function commuteExposure(mode, wx) {
   const b = wx?.rain ? COMMUTE_RAIN[mode] : null; if (!b) return null; const k = wx.heavy ? 1.5 : 1, out = {};
   for (const [key, v] of Object.entries(b)) out[key] = Math.round(v * k * 10) / 10; return out;

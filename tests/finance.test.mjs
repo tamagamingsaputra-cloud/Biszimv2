@@ -13,7 +13,7 @@ const idem = () => 'k' + Math.random().toString(36).slice(2, 12) + Date.now().to
 const clk = (day, h, m = 0) => ({ day, sec: h * 3600 + m * 60 });
 const game = (day, h, cash, extra = {}) => ({ charId: 'c', createdAt: 1, clock: { g: (day + 14) * 48 + h * 2, sec: 0 }, player: { balance: cash, energy: 80 }, ledger: [], finSeq: 0, ...extra });
 async function mk(v, day, cash, extra) {
-  const r = await call(v, 'POST', '/api/profile', { name: 'Uji ' + v, birthDate: '2019-09-01', family: 'menengah', city: 'Pacitan', gameDay: 0 }); assert.ok(r.ok, r.error);
+  const r = await call(v, 'POST', '/api/profile', { name: 'Uji ' + v, birthDate: '2019-09-01', family: 'menengah', city: 'Tanjung Asri', gameDay: 0 }); assert.ok(r.ok, r.error);
   const s = await call(v, 'PUT', '/api/game', { game: game(day, 9, cash, extra) }); assert.ok(s.ok, s.error);
 }
 // usia: 6 th di hari 0; ±56 hari game per tahun usia

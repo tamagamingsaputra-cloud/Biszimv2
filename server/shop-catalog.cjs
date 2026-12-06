@@ -8,10 +8,12 @@ const itm = id => L.ITEMS.find(i => i.id === id);
 
 // ————————————————————————— kota & jarak (km, garis lurus perkiraan) —————————————————————————
 const CITY_COORDS = {
-  'Pacitan': [-8.20, 111.09], 'Malang': [-7.98, 112.63], 'Surabaya': [-7.25, 112.75], 'Sleman': [-7.72, 110.35],
-  'Yogyakarta': [-7.80, 110.37], 'Semarang': [-6.97, 110.42], 'Bandung': [-6.91, 107.61], 'Jakarta Selatan': [-6.26, 106.81],
+  'Tanjung Asri': [-8.20, 111.09], 'Arunika': [-7.98, 112.63], 'Bandar Nusa': [-7.25, 112.75], 'Sidomulyo': [-7.72, 110.35],
+  'Mahardika': [-7.80, 110.37], 'Pelita Raya': [-6.97, 110.42], 'Giri Kencana': [-6.91, 107.61], 'Adiwangsa': [-6.26, 106.81],
 };
+const { canonCity } = require('./gamecities.cjs');
 function distanceKm(a, b) {
+  a = canonCity(a); b = canonCity(b);
   if (!a || !b || a === b) return 0;
   const A = CITY_COORDS[a], B = CITY_COORDS[b]; if (!A || !B) return 400;
   const R = 6371, r = x => x * Math.PI / 180, dLat = r(B[0] - A[0]), dLon = r(B[1] - A[1]);
@@ -67,7 +69,7 @@ const STORES = [
   { id: 'klinik', channel: 'offline', name: 'Klinik Sehat Bersama', cat: 'kesehatan', blurb: 'Konsultasi dokter umum dengan antrean harian.', rating: 4.6, ratingCount: 410, modes: ['counter'], from: 'klinik' },
   { id: 'layarkota', channel: 'offline', name: 'Bioskop Layar Kota', cat: 'hiburan', blurb: 'Tiket film. Kursi terbatas per hari.', rating: 4.3, ratingCount: 733, modes: ['counter'], from: 'layarkota' },
   { id: 'antarrasa', channel: 'online', name: 'JalanYuk Food', cat: 'makanan', blurb: 'Pesan antar makanan. Waktu tiba bergantung dapur, antrean, dan jarak kurir.', rating: 4.4, ratingCount: 2210, modes: ['food'], from: 'antarrasa', origin: 'local' },
-  { id: 'pustaka', channel: 'online', name: 'Pustaka Digital', cat: 'sekolah', blurb: 'Buku elektronik dan kursus video. Akses terkirim ke akunmu.', rating: 4.6, ratingCount: 1470, modes: ['digital', 'parcel'], hours: [0, 24], days: null, methods: ['wallet', 'debit', 'credit', 'qris', 'transfer'], origin: 'Yogyakarta' },
+  { id: 'pustaka', channel: 'online', name: 'Pustaka Digital', cat: 'sekolah', blurb: 'Buku elektronik dan kursus video. Akses terkirim ke akunmu.', rating: 4.6, ratingCount: 1470, modes: ['digital', 'parcel'], hours: [0, 24], days: null, methods: ['wallet', 'debit', 'credit', 'qris', 'transfer'], origin: 'Mahardika' },
 ];
 for (const s of STORES) {
   if (s.from) { const m = mer(s.from); s.hours = m.hours; s.days = m.days; s.methods = m.methods; s.travelMin = m.travelMin || 0; s.note = m.note || null; s.legacyCat = m.cat; }
@@ -139,9 +141,9 @@ add({ id: 'kursus-coding', store: 'pustaka', name: 'Kursus video: Logika Pemrogr
   bonus: [{ key: 'knowledge', kind: 'knowledge_xp', amount: 30, once: 'item' }, { key: 'skill', kind: 'skill_xp', skill: 'teknologi', amount: 1.0, once: 'item' }] });
 add({ id: 'ebook-cerita', store: 'pustaka', name: 'E-book: Kumpulan Cerita Nusantara', price: 29000, min: 0, fx: {}, type: 'digital', use: 'learn', mode: 'digital', quality: 3, rating: 4.5, desc: 'Cerita rakyat pilihan untuk dibaca santai.',
   bonus: [{ key: 'mood', kind: 'need', fx: { mood: 8, stress: -6 }, once: 'item', label: 'Mood naik dan stres turun: membaca cerita' }, { key: 'knowledge', kind: 'knowledge_xp', amount: 5, once: 'item' }] });
-add({ id: 'novel-fisik', store: 'pustaka', name: 'Novel remaja (cetak)', price: 75000, min: 0, fx: {}, type: 'buku', use: 'learn', mode: 'parcel', origin: 'Yogyakarta', returnable: true, quality: 4, rating: 4.5, stock: { max: 14, refillDays: 6, refillQty: 7 }, desc: 'Novel cetak; dikirim dari gudang Yogyakarta.',
+add({ id: 'novel-fisik', store: 'pustaka', name: 'Novel remaja (cetak)', price: 75000, min: 0, fx: {}, type: 'buku', use: 'learn', mode: 'parcel', origin: 'Mahardika', returnable: true, quality: 4, rating: 4.5, stock: { max: 14, refillDays: 6, refillQty: 7 }, desc: 'Novel cetak; dikirim dari gudang Mahardika.',
   bonus: [{ key: 'mood', kind: 'need', fx: { mood: 7, stress: -5 }, once: 'item', label: 'Mood naik: membaca novel' }, { key: 'knowledge', kind: 'knowledge_xp', amount: 8, once: 'item' }] });
-add({ id: 'paket-belajar', store: 'pustaka', name: 'Paket belajar: buku latihan + e-book', price: 99000, min: 0, fx: {}, type: 'buku', use: 'learn', mode: 'parcel', origin: 'Yogyakarta', returnable: true, quality: 4, rating: 4.6, stock: { max: 10, refillDays: 6, refillQty: 5 }, desc: 'Buku latihan cetak dengan bonus e-book. Bonus: e-book "Dasar Mengatur Uang" jika belanja min. 2 paket.',
+add({ id: 'paket-belajar', store: 'pustaka', name: 'Paket belajar: buku latihan + e-book', price: 99000, min: 0, fx: {}, type: 'buku', use: 'learn', mode: 'parcel', origin: 'Mahardika', returnable: true, quality: 4, rating: 4.6, stock: { max: 10, refillDays: 6, refillQty: 5 }, desc: 'Buku latihan cetak dengan bonus e-book. Bonus: e-book "Dasar Mengatur Uang" jika belanja min. 2 paket.',
   bonus: [{ key: 'knowledge', kind: 'knowledge_xp', amount: 14, once: 'item' }, { key: 'bonusitem', kind: 'voucher', voucher: 'V-PUSTAKA-5', when: { minQty: 2 }, label: 'Voucher Pustaka Rp 5.000 (min. 2 paket)' }] });
 
 for (const p of P) {
